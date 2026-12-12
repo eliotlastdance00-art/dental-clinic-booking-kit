@@ -65,7 +65,10 @@
     "estimate_items": "{n} selected",
     "estimate_clear": "Clear",
     "estimate_note": "Approximate total. The doctor confirms the final plan at your visit.",
-    "holidays_note": "Closed on public holidays."
+    "holidays_note": "Closed on public holidays.",
+    "closures_title": "Closed on these days",
+    "holiday": "Public holiday",
+    "holiday_moved": "moved day off"
   },
   "bot": {
     "choose_language": "Please choose your language:",

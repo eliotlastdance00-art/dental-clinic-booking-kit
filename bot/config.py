@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -135,8 +136,19 @@ def validate(c: dict) -> None:
             raise ConfigError(f"currency.rates.{code} must be a positive number (base units per 1 {code})")
 
     for i, h in enumerate(c.get("holidays", [])):
-        if not (isinstance(h, str) and re.match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", h)):
-            raise ConfigError(f"holidays[{i}] '{h}' must be MM-DD")
+        mmdd = h.get("date") if isinstance(h, dict) else h
+        if not (isinstance(mmdd, str) and re.match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", mmdd)):
+            raise ConfigError(f"holidays[{i}] '{mmdd}' must be MM-DD (or {{\"date\": \"MM-DD\", \"name\": {{...}}}})")
+    for i, h in enumerate(c.get("holidays_dated", [])):
+        try:
+            date.fromisoformat(h["date"])
+        except (KeyError, TypeError, ValueError):
+            raise ConfigError(f"holidays_dated[{i}] needs \"date\": \"YYYY-MM-DD\"") from None
+    for i, r in enumerate(c.get("movable_holidays", [])):
+        if not (isinstance(r, dict) and r.get("id") and isinstance(r.get("name"), dict)
+                and re.match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|30)$", str(r.get("hijri", "")))
+                and isinstance(r.get("days", 1), int) and 1 <= r.get("days", 1) <= 10):
+            raise ConfigError(f"movable_holidays[{i}] needs id, name, hijri \"MM-DD\" (Hijri month-day) and days 1-10")
     for s in c["services"]:
         rm = s.get("recall_months")
         if rm is not None and (not isinstance(rm, int) or rm <= 0):

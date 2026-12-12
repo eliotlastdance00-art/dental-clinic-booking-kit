@@ -65,7 +65,10 @@
     "estimate_items": "saýlandy: {n}",
     "estimate_clear": "Arassalamak",
     "estimate_note": "Takmynan jemi. Soňky meýilnamany lukman kabulda tassyklar.",
-    "holidays_note": "Baýramçylyk günleri işlemeýäris."
+    "holidays_note": "Baýramçylyk günleri işlemeýäris.",
+    "closures_title": "Bu günler işlemeýäris",
+    "holiday": "Baýramçylyk güni",
+    "holiday_moved": "geçirilen dynç güni"
   },
   "bot": {
     "choose_language": "Diliňizi saýlaň:",

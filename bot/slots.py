@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 
 from .config import DAYS
+from .holidays import holiday_on
 
 Busy = Callable[[str, date], list[tuple[datetime, datetime]]]   # (doctor_id, day) -> busy intervals
 Blocked = Callable[[str, date], bool]                            # (doctor_id, day) -> day blocked for doctor
@@ -19,7 +20,7 @@ def _at(day: date, hm: str) -> datetime:
 
 
 def is_holiday(clinic: dict, day: date) -> bool:
-    return day.strftime("%m-%d") in set(clinic.get("holidays", []))
+    return holiday_on(clinic, day) is not None
 
 
 def opening_window(clinic: dict, day: date) -> tuple[datetime, datetime] | None:
