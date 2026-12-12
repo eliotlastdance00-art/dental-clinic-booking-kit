@@ -9,8 +9,9 @@ import pytest
 from bot.config import ROOT, ConfigError, load_clinic, validate
 from bot.slots import bookable_days, candidate_starts, free_starts
 from bot.storage import Storage
+from helpers import general_clinic
 
-CLINIC = load_clinic()
+CLINIC = general_clinic()
 MONDAY = date(2030, 1, 7)   # a Monday
 SUNDAY = date(2030, 1, 13)
 
@@ -18,11 +19,13 @@ SUNDAY = date(2030, 1, 13)
 # ---------------- config ----------------
 def test_default_config_is_valid():
     validate(CLINIC)
+    validate(load_clinic())   # the bundled demo (orthodontist)
 
 
 @pytest.mark.parametrize("mutate, message", [
     (lambda c: c["hours"].update(mon=["18:00", "09:00"]), "opening time"),
-    (lambda c: c["doctors"][0]["services"].append("nope"), "unknown"),
+    (lambda c: c["doctor"]["name"].pop("tk"), "doctor.name"),
+    (lambda c: c["doctor"].update(practising_since=1700), "practising_since"),
     (lambda c: c["services"][0]["name"].pop("tk"), "missing translations"),
     (lambda c: c.update(timezone="Mars/Base"), "timezone"),
     (lambda c: c["services"].append(copy.deepcopy(c["services"][0])), "duplicate service"),
@@ -93,18 +96,17 @@ def test_bookable_days_window():
 
 
 # ---------------- storage ----------------
-def _book(db, start, minutes=30, doctor="leyla", user=1, now=datetime(2030, 1, 1, 8, 0)):
-    return db.book(user_id=user, chat_id=user, lang="en", service_id="checkup", doctor_id=doctor,
+def _book(db, start, minutes=30, user=1, now=datetime(2030, 1, 1, 8, 0)):
+    return db.book(user_key=f"telegram:{user}", channel="telegram", chat_key=str(user), lang="en", service_id="checkup",
                    start=start, end=start + timedelta(minutes=minutes), name="Test", phone="+99361234567", now=now)
 
 
-def test_no_double_booking_same_doctor():
+def test_no_double_booking():
     db = Storage(":memory:")
     t = datetime(2030, 1, 7, 10, 0)
     assert _book(db, t) is not None
     assert _book(db, t, user=2) is None                          # exact clash
     assert _book(db, t + timedelta(minutes=15), user=2) is None  # partial overlap
-    assert _book(db, t, doctor="murat", user=2) is not None      # other doctor is fine
     assert _book(db, t + timedelta(minutes=30), user=2) is not None  # back-to-back is fine
 
 
@@ -112,10 +114,10 @@ def test_cancel_only_own_future_appointment():
     db = Storage(":memory:")
     appt = _book(db, datetime(2030, 1, 7, 10, 0))
     now = datetime(2030, 1, 6, 12, 0)
-    assert db.cancel(appt, user_id=999, now=now) is None
-    assert db.cancel(appt, user_id=1, now=now) is not None
-    assert db.busy("leyla", MONDAY) == []                        # slot is free again
-    assert db.upcoming_for_user(1, now) == []
+    assert db.cancel(appt, "telegram:999", now) is None
+    assert db.cancel(appt, "telegram:1", now) is not None
+    assert db.busy(MONDAY) == []                        # slot is free again
+    assert db.upcoming_for_user("telegram:1", now) == []
 
 
 def test_reminders_due_once_and_skip_late_bookings():
@@ -135,24 +137,26 @@ def test_reminders_due_once_and_skip_late_bookings():
 
 def test_language_is_remembered():
     db = Storage(":memory:")
-    assert db.get_lang(5) is None
-    db.set_lang(5, "tk")
-    db.set_lang(5, "ru")
-    assert db.get_lang(5) == "ru"
+    assert db.get_lang("telegram:5") is None
+    db.set_lang("telegram:5", "tk")
+    db.set_lang("telegram:5", "ru")
+    assert db.get_lang("telegram:5") == "ru" and db.get_lang("webchat:5") is None
 
 
 # ---------------- bot wiring ----------------
 def test_phone_cleaning():
-    from bot.app import ClinicBot
-    assert ClinicBot.clean_phone("+993 61 23-45-67") == "+99361234567"
-    assert ClinicBot.clean_phone("hello") is None
-    assert ClinicBot.clean_phone("12") is None
-    assert ClinicBot.clean_phone("+993 61 <b>") is None
+    from bot.core import Engine
+    assert Engine.clean_phone("+993 61 23-45-67") == "+99361234567"
+    assert Engine.clean_phone("hello") is None
+    assert Engine.clean_phone("12") is None
+    assert Engine.clean_phone("+993 61 <b>") is None
 
 
 def test_bot_registers_handlers_without_network():
     from telegram.ext import Application
-    from bot.app import ClinicBot
+    from bot.channels import Dispatcher
+    from bot.channels.telegram import TelegramChannel
+    from bot.core import Engine
     app = Application.builder().token("123456:TEST").build()
-    ClinicBot(CLINIC, Storage(":memory:"), owner_chat_id=None).register(app)
-    assert sum(len(h) for h in app.handlers.values()) > 10
+    TelegramChannel(Engine(CLINIC, Storage(":memory:")), Dispatcher()).register(app, run_jobs=False)
+    assert sum(len(h) for h in app.handlers.values()) == 2   # buttons + messages; the engine does the routing
