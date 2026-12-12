@@ -34,7 +34,7 @@
     "step2_title": "Wagty saýlaň",
     "step2_text": "Diňe boş wagtlar görünýär, jaň etmek gerek däl.",
     "step3_title": "Ýatlatma alyň",
-    "step3_text": "Kabuldan 24 sagat we 2 sagat öň ýatladýarys.",
+    "step3_text": "Kabulyňyzy {hours} sagat öň ýatladarys.",
     "services_title": "Hyzmatlar we bahalar",
     "duration_min": "{n} min",
     "price_free": "Mugt",
@@ -93,7 +93,9 @@
     "today_tag": "Şu gün",
     "break_note": "Günortanlyk arakesme her gün: {t}.",
     "open_map": "Kartany açmak",
-    "call_now": "Häzir jaň etmek"
+    "call_now": "Häzir jaň etmek",
+    "book_with_doctor": "Bu lukmana ýazylmak",
+    "and": " we "
   },
   "bot": {
     "choose_language": "Diliňizi saýlaň:",
@@ -183,6 +185,7 @@
     "stats": "<b>Soňky {days} gün</b>\nÝazylyşlar: {booked} (ýatyrylan: {cancelled}, {cancel_rate}%)\nGeçirilen kabullar: {completed}\nÖňdäki kabullar: {upcoming}\nÝatlatmadan soň tassyklanlar: {confirmed_rate}%\nGeçirilen kabullardan girdeji: {revenue}\nÖňünden ýazylan: {pipeline}\nIň köp saýlanan hyzmatlar: {top}\nIň köp işli gün: {weekday}\nOrtaça baha: {rating}",
     "none": "—",
     "export_caption": "Ýazylyşlaryň eksporty: {count} setir",
-    "other_day": "📅 Başga gün saýlamak"
+    "other_day": "📅 Başga gün saýlamak",
+    "booking_with": "Lukman: <b>{doctor}</b>."
   }
 }

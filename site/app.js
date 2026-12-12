@@ -56,6 +56,10 @@
     var u = botUser();
     return u ? "https://t.me/" + encodeURIComponent(u) + "?start=" + (serviceId ? "book_" + serviceId : "book") : null;
   }
+  function doctorUrl(doctorId) {
+    var u = botUser();
+    return u ? "https://t.me/" + encodeURIComponent(u) + "?start=doc_" + doctorId : null;
+  }
   var ICON = {
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
     telegram: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.5 4.3 2.9 11.5c-1.3.5-1.2 1.3-.2 1.6l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.5-1.1zM9.6 14.3l-.4 4-1.4-4.6 10.4-6.6-8.6 7.2z"/></svg>'
@@ -377,6 +381,9 @@
     document.documentElement.lang = lang;
     document.title = clinic.name + (clinic.demo ? " · Demo" : "");
     document.querySelectorAll("[data-i18n]").forEach(function (n) { n.textContent = T(n.getAttribute("data-i18n")); });
+    var rh = (clinic.booking && clinic.booking.reminder_hours) || [];
+    $("how").querySelector("[data-i18n=step3_text]").textContent =
+      T("step3_text").replace("{hours}", rh.slice(0, -1).join(", ") + (rh.length > 1 ? T("and") : "") + rh.slice(-1));
     renderLangMenu();
     switcher("currencies", clinic.currency.display || [clinic.currency.base], currency, function (c) { return c; },
       function (c) { currency = c; store("currency", c); render(); });
@@ -408,6 +415,14 @@
       var tags = el("ul", "tags");
       (d.services || []).forEach(function (id) { var sv = serviceById(id); if (sv) tags.appendChild(el("li", null, pick(sv.name))); });
       info.appendChild(tags);
+      var url = doctorUrl(d.id);
+      if (url) {   // without a bot a per-doctor "call" button adds nothing, so it is left out
+        var b = el("a", "btn btn-secondary small doctor-book");
+        b.href = url; b.target = "_blank"; b.rel = "noopener"; b.title = T("book_in_telegram");
+        b.innerHTML = ICON.telegram;
+        b.appendChild(document.createTextNode(T("book_with_doctor")));
+        info.appendChild(b);
+      }
       c.appendChild(info);
       doctors.appendChild(c);
     });

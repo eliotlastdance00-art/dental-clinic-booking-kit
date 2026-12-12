@@ -26,6 +26,7 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 - **Language menu** (English / Русский / Türkmençe) and **prices in TMT, USD or EUR**, both remembered per visitor. Converted prices also show the manat price.
 - **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show a red alert with a call button. It is a booking helper, not a diagnosis.
 - **Price estimate:** tick services and see the total
+- **Book with a doctor:** each doctor card opens the bot with `?start=doc_<doctor>`; the patient sees only that doctor's services and times
 - **Upcoming closures:** public holidays (including Oraza and Gurban Bayram) in the next 60 days
 - Mobile first: sticky Call / Book bar on phones, 44px touch targets, keyboard and screen-reader friendly, WCAG AA contrast. No build tools or framework. Hosted free on GitHub Pages.
 

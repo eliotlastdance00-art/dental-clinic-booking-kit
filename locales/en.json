@@ -34,7 +34,7 @@
     "step2_title": "Choose a time",
     "step2_text": "See only the free slots, no calls needed.",
     "step3_title": "Get reminders",
-    "step3_text": "We remind you 24 hours and 2 hours before.",
+    "step3_text": "We remind you {hours} hours before your visit.",
     "services_title": "Services & prices",
     "duration_min": "{n} min",
     "price_free": "Free",
@@ -93,7 +93,9 @@
     "today_tag": "Today",
     "break_note": "Lunch break every day: {t}.",
     "open_map": "Open map",
-    "call_now": "Call now"
+    "call_now": "Call now",
+    "book_with_doctor": "Book with this doctor",
+    "and": " and "
   },
   "bot": {
     "choose_language": "Please choose your language:",
@@ -183,6 +185,7 @@
     "stats": "<b>Last {days} days</b>\nBookings: {booked} (cancelled: {cancelled}, {cancel_rate}%)\nCompleted visits: {completed}\nUpcoming: {upcoming}\nConfirmed after reminder: {confirmed_rate}%\nRevenue from completed visits: {revenue}\nBooked ahead: {pipeline}\nTop services: {top}\nBusiest day: {weekday}\nAverage rating: {rating}",
     "none": "—",
     "export_caption": "Appointments export: {count} rows",
-    "other_day": "📅 Choose another day"
+    "other_day": "📅 Choose another day",
+    "booking_with": "Booking with <b>{doctor}</b>."
   }
 }

@@ -264,20 +264,29 @@ class ClinicBot:
         lang = self.lang(update)
         if self.db.get_lang(update.effective_user.id) is None:
             self.db.set_lang(update.effective_user.id, lang)
-        # deep links: /start book_<service>  or button book_svc:<service>
-        preset = None
+        # deep links: /start book_<service>, /start doc_<doctor>, or button book_svc:<service>
+        preset = doctor = None
         if update.message and update.message.text:
-            m = re.match(r"^/start\s+book_([a-z0-9_-]+)", update.message.text)
-            preset = m.group(1) if m else None
+            m = re.match(r"^/start\s+(book|doc)_([a-z0-9_-]+)", update.message.text)
+            if m and m.group(1) == "book":
+                preset = m.group(2)
+            elif m:
+                doctor = m.group(2)
         elif update.callback_query and update.callback_query.data.startswith("book_svc:"):
             preset = update.callback_query.data.split(":", 1)[1]
         if preset in self.services:
             return await self.choose_service(update, context, preset)
-        rows = [[Btn(f"{text(s['name'], lang)} · {self.price(lang, s)}", callback_data=f"svc:{s['id']}")] for s in self.c["services"]]
-        if self.symptoms:
+        services = self.c["services"]
+        title = self.t(lang, "choose_service")
+        if doctor in self.doctors:
+            context.user_data["prefer_doctor"] = doctor
+            services = [s for s in services if s["id"] in self.doctors[doctor]["services"]]
+            title = self.t(lang, "booking_with", doctor=self.doc_name(doctor, lang)) + "\n" + title
+        rows = [[Btn(f"{text(s['name'], lang)} · {self.price(lang, s)}", callback_data=f"svc:{s['id']}")] for s in services]
+        if self.symptoms and "prefer_doctor" not in context.user_data:
             rows.append([Btn(self.t(lang, "not_sure"), callback_data="symlist")])
         rows.append([Btn(self.t(lang, "main_menu"), callback_data="menu")])
-        await self.show(update, self.t(lang, "choose_service"), InlineKeyboardMarkup(rows))
+        await self.show(update, title, InlineKeyboardMarkup(rows))
         return SERVICE
 
     async def symptom_list(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -308,14 +317,21 @@ class ClinicBot:
         sid = update.callback_query.data.split(":", 1)[1]
         if sid not in self.services:
             return await self.book_start(update, context)
-        return await self.choose_service(update, context, sid)
+        prefer = context.user_data.get("prefer_doctor")
+        only = prefer if prefer in self.doctors and sid in self.doctors[prefer]["services"] else None
+        return await self.choose_service(update, context, sid, only_doctor=only)
 
-    async def choose_service(self, update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str) -> int:
-        """Doctor step, with a one-tap 'earliest available' shortcut."""
+    async def choose_service(self, update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str,
+                             only_doctor: str | None = None) -> int:
+        """Doctor step, with a one-tap 'earliest available' shortcut.
+
+        With `only_doctor` (patient came from a doctor's page) the doctor list is skipped: earliest time with that
+        doctor, or pick another day with that doctor.
+        """
         lang = self.lang(update)
         context.user_data.clear()
         context.user_data["service"] = sid
-        docs = doctors_for(self.c, sid)
+        docs = [only_doctor] if only_doctor else doctors_for(self.c, sid)
         rows = []
         early = earliest_slot(self.c, sid, docs, self.db.busy, self.db.is_blocked, self.now())
         if early:
@@ -691,7 +707,7 @@ class ClinicBot:
         booking = ConversationHandler(
             entry_points=[cq(self.book_start, pattern=r"^book$"), cq(self.book_start, pattern=r"^book_svc:"),
                           cq(self.waitlist_book, pattern=r"^wlb:\d+$"), CommandHandler("book", self.book_start),
-                          CommandHandler("start", self.book_start, filters=filters.Regex(r"^/start\s+book"))],
+                          CommandHandler("start", self.book_start, filters=filters.Regex(r"^/start\s+(book|doc_)"))],
             states={
                 SERVICE: [cq(self.pick_service, pattern=r"^svc:"), cq(self.symptom_list, pattern=r"^symlist$"),
                           cq(self.symptom_pick, pattern=r"^sym:")],

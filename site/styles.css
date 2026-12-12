@@ -252,3 +252,4 @@ details p { margin: 0; padding: 0 20px 16px; color: var(--muted); }
 }
 
 @media (max-width: 380px) { .tags li { white-space: normal; } }
+.doctor-book { margin-top: 14px; }
