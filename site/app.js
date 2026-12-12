@@ -105,6 +105,9 @@
     });
   }
 
+  // plan features resolved by the build (bot/core/plans.py); a site without them behaves like the Standard plan
+  function has(feature) { return !clinic.features || clinic.features[feature] !== false; }
+
   // ---------- rendering ----------
   function serviceCard(s, withEstimate) {
     var c = el("article", "card");
@@ -135,7 +138,7 @@
   function renderServices() {
     var box = $("servicesList");
     box.textContent = "";
-    clinic.services.forEach(function (s) { box.appendChild(serviceCard(s, true)); });
+    clinic.services.forEach(function (s) { box.appendChild(serviceCard(s, has("price_estimate"))); });
     $("ratesNote").hidden = (clinic.currency.display || []).length < 2;
   }
 
@@ -150,7 +153,7 @@
 
   function renderSymptoms() {
     var list = clinic.symptoms || [];
-    $("helper").hidden = !list.length;
+    $("helper").hidden = !list.length || !has("symptom_helper");
     var chips = $("symptomChips");
     chips.textContent = "";
     list.forEach(function (sym) {

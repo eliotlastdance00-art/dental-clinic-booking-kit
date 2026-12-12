@@ -186,6 +186,20 @@ class Storage:
                 due.append((r, h))
         return due
 
+    def overdue_reminders(self, now: datetime, hours: list[float], grace_minutes: int = 10) -> int:
+        """Reminders that should have gone out more than `grace_minutes` ago but were not sent (read-only)."""
+        late = now - timedelta(minutes=grace_minutes)
+        n = 0
+        for r in self.db.execute("SELECT start, created_at, reminders FROM appointments WHERE status = 'booked' AND start > ?",
+                                 (now.strftime(FMT),)):
+            sent = set(filter(None, r["reminders"].split(",")))
+            start, created = _dt(r["start"]), _dt(r["created_at"])
+            n += sum(1 for h in hours if f"{h:g}" not in sent and created < start - timedelta(hours=h) <= late)
+        return n
+
+    def ping(self) -> bool:
+        return self.db.execute("SELECT 1").fetchone()[0] == 1
+
     def mark_reminded(self, appt_id: int, h: float) -> None:
         row = self.db.execute("SELECT reminders FROM appointments WHERE id = ?", (appt_id,)).fetchone()
         sent = set(filter(None, row["reminders"].split(","))) | {f"{h:g}"}

@@ -55,6 +55,7 @@ Everything specific to a doctor lives in [`config/clinic.json`](config/clinic.js
 
 | Section | What you set |
 |---|---|
+| `plan`, `features` | `standard`, `pro` or `ultra`, plus optional per-feature switches (see Plans) |
 | `specialty` | `general`, `orthodontist`, `implantologist`, `pediatric` or `surgeon` (`profession` is `dental` by default; the folder layout leaves room for other professions) |
 | `doctor` | Name, optional title (defaults to the specialty), `practising_since`, `bio`, `education`, `photo`, `video` |
 | `phone`, `address`, `tagline`, `subtitle` | Contact details and headline (translated per language; tagline/subtitle come from the preset if not set) |
@@ -120,6 +121,33 @@ site/                  static website (HTML, CSS, vanilla JS)
 scripts/build_site.sh  copies site + config + locales into _site/
 tests/                 pytest suite
 ```
+
+## Plans
+
+Each installation has a `plan` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"whatsapp": false}`.
+
+| | Standard | Pro | Ultra |
+|---|---|---|---|
+| Website, 3 languages, Telegram booking, reminders, symptom helper, price estimate | ✅ | ✅ | ✅ |
+| Website chat, WhatsApp, waiting list, feedback, stats and export, video, themes, SEO | | ✅ | ✅ |
+| AI assistant, group chats, recall campaigns, marketing tools, Instagram, custom domain, analytics | | | ✅ |
+
+Features marked for later steps (website chat, WhatsApp, AI assistant, marketing ...) are switched by the plan already, so an installation does not need to change when they arrive.
+
+## Health check and monitoring
+
+- `python -m bot health` prints the installation's state and exits with 1 when something is wrong.
+- With `HEALTH_PORT` set, the bot also serves it at `GET /health` (HTTP 200 when ok, 503 otherwise).
+- With `MONITOR_URL` set, the bot posts the same report every few minutes (`HEARTBEAT_MINUTES`, default 5) to a central panel, so a provider can watch all installations.
+
+The report contains:
+- status and the list of problems;
+- version, plan, enabled features and instance id;
+- database check;
+- time since the reminder job last ran;
+- overdue reminders;
+- bookings today;
+- recent errors.
 
 ## Oraza and Gurban Bayram dates
 
