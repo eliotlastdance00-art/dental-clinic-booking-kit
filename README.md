@@ -110,10 +110,11 @@ The tests cover config validation, matching keys and placeholders in all three l
 ```
 config/clinic.json     the doctor's settings, shared by the website and the bot
 locales/*.json         interface texts (site + bot) for EN / RU / TK
-bot/app.py             Telegram handlers and background jobs (python-telegram-bot 22)
+bot/core/engine.py     the booking assistant, independent of any messenger (conversation state in SQLite)
+bot/channels/          channel adapters: telegram.py (python-telegram-bot 22); website chat and WhatsApp come next
 bot/slots.py           availability and earliest free time (pure functions)
 presets/dental/        specialty presets: services, symptoms, FAQ, texts, theme
-bot/storage.py         SQLite: appointments, waiting list, blocked days, ratings
+bot/storage.py         SQLite: patients (channel:id), conversations, appointments, waiting list, closed days, ratings
 bot/stats.py, money.py statistics, CSV export, currency formatting
 site/                  static website (HTML, CSS, vanilla JS)
 scripts/build_site.sh  copies site + config + locales into _site/
