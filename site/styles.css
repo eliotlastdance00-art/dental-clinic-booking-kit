@@ -122,3 +122,9 @@ details p { margin: 0 0 16px; color: var(--muted); }
 .estimate-actions { display: flex; align-items: center; gap: 12px; }
 @media (prefers-color-scheme: dark) { .urgent { background: #3a1616; color: #ffb4b4; } }
 @media (max-width: 860px) { #currencies { margin-left: auto; } .langs#langs { margin-left: 0; } }
+
+.closures { margin-top: 1rem; }
+.closures h3 { font-size: 1rem; margin: 0 0 .5rem; }
+.closures ul { list-style: none; margin: 0; padding: 0; }
+.closures li { display: flex; gap: .75rem; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: .95rem; }
+.closure-date { min-width: 7.5rem; font-weight: 600; }

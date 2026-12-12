@@ -56,7 +56,9 @@ Everything specific to a clinic lives in [`config/clinic.json`](config/clinic.js
 |---|---|
 | `name`, `phone`, `address`, `tagline` | Clinic details (translated per language) |
 | `currency` | Base currency for prices (e.g. `TMT`), extra display currencies and their rates |
-| `holidays` | Yearly closed dates as `MM-DD` (Turkmenistan public holidays by default; add movable holidays yourself) |
+| `holidays` | Yearly closed dates: `{"date": "MM-DD", "name": {...}}` (Turkmenistan public holidays by default) |
+| `movable_holidays`, `holidays_dated` | Lunar-calendar holidays (Oraza and Gurban Bayram) and their exact dates, see below |
+| `holiday_sunday_transfer` | `true`: when a holiday falls on Sunday, the next working day is also closed (Turkmen Labour Code) |
 | `symptoms` | Symptom helper entries: label, suggested services, `urgent` flag |
 | `feedback` | Feedback request delay and your Google review link |
 | `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for clinic alerts |
@@ -114,6 +116,17 @@ site/                  static website (HTML, CSS, vanilla JS)
 scripts/build_site.sh  copies site + config + locales into _site/
 tests/                 pytest suite
 ```
+
+## Oraza and Gurban Bayram dates
+
+These holidays follow the lunar Hijri calendar, so their date moves every year. The kit ships with dates for 2026–2030 and a script that fetches more from the free [Aladhan API](https://aladhan.com/islamic-calendar-api):
+
+```bash
+python scripts/update_holidays.py             # this year + 4 years
+python scripts/update_holidays.py --dry-run   # only print the dates
+```
+
+It uses the Umm al-Qura calendar, which matched every official Turkmen decree we checked (Oraza 2023–2025, Gurban 2023–2025). The official date is confirmed by decree a few days before the holiday. If it differs, edit that entry in `holidays_dated` and delete its `"source"` field: manual entries are never overwritten. The bot does not offer these days, and the website lists the closures coming up in the next 60 days.
 
 ## Roadmap
 - Google Sheets sync of bookings

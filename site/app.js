@@ -169,6 +169,51 @@
     current.services.forEach(function (id) { var s = serviceById(id); if (s) box.appendChild(serviceCard(s, false)); });
   }
 
+  // ---------- holidays (same rules as bot/holidays.py) ----------
+  function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  function closedDays(fromYear, toYear) {
+    var days = {};
+    for (var y = fromYear - 1; y <= toYear + 1; y++) {
+      (clinic.holidays || []).forEach(function (h) {
+        var mmdd = typeof h === "string" ? h : h.date;
+        days[y + "-" + mmdd] = { id: mmdd, name: typeof h === "string" ? null : h.name };
+      });
+    }
+    (clinic.holidays_dated || []).forEach(function (h) { days[h.date] = { id: h.id || h.date, name: h.name }; });
+    if (clinic.holiday_sunday_transfer) {
+      var extra = {};
+      Object.keys(days).sort().forEach(function (key) {
+        var p = key.split("-"), start = new Date(+p[0], +p[1] - 1, +p[2]);
+        if (days[iso(addDays(start, -1))]) return;
+        var end = start, hasSunday = start.getDay() === 0;
+        while (days[iso(addDays(end, 1))]) { end = addDays(end, 1); if (end.getDay() === 0) hasSunday = true; }
+        if (!hasSunday) return;
+        var nxt = addDays(end, 1);
+        while (nxt.getDay() === 0 || days[iso(nxt)] || extra[iso(nxt)]) nxt = addDays(nxt, 1);
+        extra[iso(nxt)] = { id: days[key].id, name: days[key].name, moved: true };
+      });
+      Object.keys(extra).forEach(function (k) { days[k] = extra[k]; });
+    }
+    return days;
+  }
+  function upcomingClosures(today, within) {
+    var end = addDays(today, within), days = closedDays(today.getFullYear(), end.getFullYear()), out = [];
+    for (var d = today; d <= end; d = addDays(d, 1)) if (days[iso(d)]) out.push([d, days[iso(d)]]);
+    return out;
+  }
+  function renderClosures() {
+    var list = $("closuresList"), items = upcomingClosures(new Date(), 60);
+    list.textContent = "";
+    $("closures").hidden = !items.length;
+    items.forEach(function (it) {
+      var d = it[0], li = el("li");
+      li.appendChild(el("span", "closure-date", d.getDate() + " " + locale.months_short[d.getMonth()] + ", " + locale.weekdays_short[(d.getDay() + 6) % 7]));
+      li.appendChild(el("span", "closure-name", (pick(it[1].name) || T("holiday")) + (it[1].moved ? " · " + T("holiday_moved") : "")));
+      list.appendChild(li);
+    });
+  }
+
   function render() {
     document.documentElement.lang = lang;
     document.title = clinic.name + (clinic.demo ? " · Demo" : "");
@@ -185,7 +230,8 @@
     $("tagline").textContent = pick(clinic.tagline);
     $("heroAddress").textContent = "📍 " + pick(clinic.address);
     $("address").textContent = pick(clinic.address);
-    $("holidaysNote").hidden = !(clinic.holidays || []).length;
+    $("holidaysNote").hidden = !(clinic.holidays || []).length && !(clinic.holidays_dated || []).length;
+    renderClosures();
 
     var tel = "tel:" + (clinic.phone || "").replace(/[^\d+]/g, "");
     document.querySelectorAll(".phoneLink").forEach(function (a) { a.textContent = clinic.phone || ""; a.href = tel; });
