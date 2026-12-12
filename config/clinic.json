@@ -1,0 +1,111 @@
+{
+  "name": "BrightSmile Dental",
+  "demo": true,
+  "logo_text": "BS",
+  "languages": ["en", "ru", "tk"],
+  "default_language": "en",
+  "owner_language": "en",
+  "timezone": "Asia/Ashgabat",
+  "currency_symbol": "$",
+  "phone": "+000 000 0000",
+  "email": "hello@example.com",
+  "telegram_bot_username": "",
+  "map_url": "",
+  "tagline": {
+    "en": "Gentle, modern dental care. Book your visit in 30 seconds.",
+    "ru": "Бережная современная стоматология. Запишитесь на приём за 30 секунд.",
+    "tk": "Ünsli we döwrebap diş bejergisi. Kabula 30 sekuntda ýazylyň."
+  },
+  "address": {
+    "en": "1 Demo Street, Demo City",
+    "ru": "Демо-улица, 1, Демо-город",
+    "tk": "Demo köçesi, 1, Demo şäheri"
+  },
+  "booking": {
+    "slot_minutes": 30,
+    "days_ahead": 14,
+    "min_notice_minutes": 60,
+    "reminder_hours": [24, 2]
+  },
+  "hours": {
+    "mon": ["09:00", "18:00"],
+    "tue": ["09:00", "18:00"],
+    "wed": ["09:00", "18:00"],
+    "thu": ["09:00", "18:00"],
+    "fri": ["09:00", "18:00"],
+    "sat": ["10:00", "14:00"],
+    "sun": null
+  },
+  "breaks": [["13:00", "14:00"]],
+  "services": [
+    {
+      "id": "checkup",
+      "duration": 30,
+      "price": 20,
+      "name": {"en": "Check-up & consultation", "ru": "Осмотр и консультация", "tk": "Barlag we maslahat"},
+      "description": {"en": "Full exam and a clear treatment plan.", "ru": "Полный осмотр и понятный план лечения.", "tk": "Doly barlag we düşnükli bejeriş meýilnamasy."}
+    },
+    {
+      "id": "cleaning",
+      "duration": 60,
+      "price": 45,
+      "name": {"en": "Professional cleaning", "ru": "Профессиональная чистка", "tk": "Hünärmen arassalaýşy"},
+      "description": {"en": "Plaque and tartar removal, polishing.", "ru": "Удаление налёта и камня, полировка.", "tk": "Diş daşyny we gatlagy aýyrmak, ýalpyldatmak."}
+    },
+    {
+      "id": "filling",
+      "duration": 60,
+      "price": 50,
+      "name": {"en": "Filling", "ru": "Пломбирование", "tk": "Plomba goýmak"},
+      "description": {"en": "Tooth-coloured composite filling.", "ru": "Композитная пломба в цвет зуба.", "tk": "Diş reňkindäki kompozit plomba."}
+    },
+    {
+      "id": "whitening",
+      "duration": 90,
+      "price": 120,
+      "name": {"en": "Teeth whitening", "ru": "Отбеливание зубов", "tk": "Diş agartmak"},
+      "description": {"en": "In-clinic whitening, visible in one visit.", "ru": "Отбеливание в клинике, результат за один визит.", "tk": "Klinikada agartmak, netije bir gelişde görünýär."}
+    },
+    {
+      "id": "extraction",
+      "duration": 30,
+      "price": 40,
+      "name": {"en": "Tooth extraction", "ru": "Удаление зуба", "tk": "Diş çekmek"},
+      "description": {"en": "Simple extraction under local anaesthetic.", "ru": "Простое удаление под местной анестезией.", "tk": "Ýerli agyry aýryjy bilen ýönekeý çekmek."}
+    }
+  ],
+  "doctors": [
+    {
+      "id": "leyla",
+      "initials": "LK",
+      "services": ["checkup", "cleaning", "filling", "whitening"],
+      "name": {"en": "Dr. Leyla Karayeva", "ru": "Д-р Лейла Караева", "tk": "Doktor Leýla Karaýewa"},
+      "role": {"en": "General & cosmetic dentist", "ru": "Стоматолог-терапевт и эстетист", "tk": "Umumy we estetik diş lukmany"}
+    },
+    {
+      "id": "murat",
+      "initials": "MO",
+      "services": ["checkup", "filling", "extraction"],
+      "name": {"en": "Dr. Murat Ovezov", "ru": "Д-р Мурат Овезов", "tk": "Doktor Myrat Öwezow"},
+      "role": {"en": "Dental surgeon", "ru": "Стоматолог-хирург", "tk": "Diş hirurgy"}
+    }
+  ],
+  "faq": [
+    {
+      "q": {"en": "Do I need to pay when booking?", "ru": "Нужно ли платить при записи?", "tk": "Ýazylanymda töleg gerekmi?"},
+      "a": {"en": "No. You pay at the clinic after your visit.", "ru": "Нет. Оплата в клинике после приёма.", "tk": "Ýok. Kabuldan soň klinikada töleýärsiňiz."}
+    },
+    {
+      "q": {"en": "Can I change or cancel my appointment?", "ru": "Можно ли перенести или отменить запись?", "tk": "Ýazylyşymy üýtgedip ýa-da ýatyryp bilerinmi?"},
+      "a": {"en": "Yes. Open the Telegram bot, go to “My appointments” and cancel, then book a new time.", "ru": "Да. Откройте Telegram-бот, раздел «Мои записи», отмените и выберите новое время.", "tk": "Hawa. Telegram botda «Meniň ýazylyşlarym» bölümine giriň, ýatyryň we täze wagt saýlaň."}
+    },
+    {
+      "q": {"en": "What if I have severe tooth pain?", "ru": "Что делать при сильной зубной боли?", "tk": "Dişim gaty agyrsa näme etmeli?"},
+      "a": {"en": "Press “Urgent help” in the bot or call us. We keep time for urgent cases every day.", "ru": "Нажмите «Срочная помощь» в боте или позвоните нам. Мы оставляем время для срочных случаев каждый день.", "tk": "Botda «Gyssagly kömek» düwmesine basyň ýa-da jaň ediň. Her gün gyssagly ýagdaýlar üçin wagt goýýarys."}
+    },
+    {
+      "q": {"en": "Will I get a reminder?", "ru": "Будет ли напоминание?", "tk": "Ýatlatma gelermi?"},
+      "a": {"en": "Yes, the bot reminds you 24 hours and 2 hours before your visit.", "ru": "Да, бот напомнит за 24 часа и за 2 часа до приёма.", "tk": "Hawa, bot kabuldan 24 sagat we 2 sagat öň ýatladýar."}
+    }
+  ]
+}

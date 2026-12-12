@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dental Clinic</title>
+  <meta name="description" content="Dental clinic website with Telegram booking. Demo project by BotForge Studio.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="demo-banner" id="demoBanner" hidden><span data-i18n="demo_banner"></span></div>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="#">
+        <svg class="tooth" viewBox="0 0 64 64" aria-hidden="true"><path d="M20 6c-8 0-14 6-14 15 0 6 2 10 4 15 2 6 3 12 5 18 1 4 3 6 5 6 3 0 4-3 5-8l2-9c1-3 2-4 5-4s4 1 5 4l2 9c1 5 2 8 5 8 2 0 4-2 5-6 2-6 3-12 5-18 2-5 4-9 4-15 0-9-6-15-14-15-5 0-8 2-12 2S25 6 20 6z"/></svg>
+        <span id="clinicName">Dental Clinic</span>
+      </a>
+      <nav class="nav">
+        <a href="#services" data-i18n="nav_services"></a>
+        <a href="#doctors" data-i18n="nav_doctors"></a>
+        <a href="#hours" data-i18n="nav_hours"></a>
+        <a href="#faq" data-i18n="nav_faq"></a>
+      </nav>
+      <div class="langs" id="langs" role="group" aria-label="Language"></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <h1 id="tagline"></h1>
+          <div class="cta-row">
+            <a class="btn btn-primary bookLink" href="#"><span class="book-label" data-i18n="book_telegram"></span></a>
+            <a class="btn btn-ghost" id="callLink" href="#"><span data-i18n="call_us"></span></a>
+          </div>
+          <p class="hero-meta"><span id="heroAddress"></span></p>
+        </div>
+        <div class="hero-card" aria-hidden="true">
+          <div class="chat">
+            <div class="bubble in" data-i18n="step1_title"></div>
+            <div class="bubble out">10:30</div>
+            <div class="bubble in ok">✅ <span data-i18n="step3_title"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="how">
+      <div class="wrap">
+        <h2 data-i18n="how_title"></h2>
+        <ol class="steps">
+          <li><span class="num">1</span><h3 data-i18n="step1_title"></h3><p data-i18n="step1_text"></p></li>
+          <li><span class="num">2</span><h3 data-i18n="step2_title"></h3><p data-i18n="step2_text"></p></li>
+          <li><span class="num">3</span><h3 data-i18n="step3_title"></h3><p data-i18n="step3_text"></p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="services">
+      <div class="wrap">
+        <h2 data-i18n="services_title"></h2>
+        <div class="cards" id="servicesList"></div>
+      </div>
+    </section>
+
+    <section id="doctors" class="alt">
+      <div class="wrap">
+        <h2 data-i18n="doctors_title"></h2>
+        <div class="cards doctors" id="doctorsList"></div>
+      </div>
+    </section>
+
+    <section id="hours">
+      <div class="wrap two-col">
+        <div>
+          <h2 data-i18n="hours_title"></h2>
+          <table class="hours" id="hoursTable"></table>
+        </div>
+        <div>
+          <h2 data-i18n="contact_title"></h2>
+          <dl class="contact">
+            <dt data-i18n="address_label"></dt><dd id="address"></dd>
+            <dt data-i18n="phone_label"></dt><dd><a id="phone" href="#"></a></dd>
+          </dl>
+          <a class="btn btn-primary bookLink" href="#"><span class="book-label" data-i18n="book_telegram"></span></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="alt">
+      <div class="wrap narrow">
+        <h2 data-i18n="faq_title"></h2>
+        <div id="faqList"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <span>© <span id="year"></span> <span id="footName"></span></span>
+      <span><span data-i18n="footer_template"></span> · <a href="https://github.com/eliotlastdance00-art/dental-clinic-booking-kit" data-i18n="footer_source"></a></span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
