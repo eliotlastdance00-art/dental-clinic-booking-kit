@@ -8,34 +8,47 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body id="top">
+  <a class="skip" href="#main" data-i18n="skip"></a>
   <div class="demo-banner" id="demoBanner" hidden><span data-i18n="demo_banner"></span></div>
 
   <header class="top">
     <div class="wrap top-row">
-      <a class="brand" href="#">
+      <a class="brand" href="#top">
         <svg class="tooth" viewBox="0 0 64 64" aria-hidden="true"><path d="M20 6c-8 0-14 6-14 15 0 6 2 10 4 15 2 6 3 12 5 18 1 4 3 6 5 6 3 0 4-3 5-8l2-9c1-3 2-4 5-4s4 1 5 4l2 9c1 5 2 8 5 8 2 0 4-2 5-6 2-6 3-12 5-18 2-5 4-9 4-15 0-9-6-15-14-15-5 0-8 2-12 2S25 6 20 6z"/></svg>
         <span id="clinicName">Dental Clinic</span>
       </a>
-      <nav class="nav">
+      <nav class="nav" id="nav" aria-label="Main">
         <a href="#services" data-i18n="nav_services"></a>
         <a href="#doctors" data-i18n="nav_doctors"></a>
         <a href="#hours" data-i18n="nav_hours"></a>
         <a href="#faq" data-i18n="nav_faq"></a>
       </nav>
-      <div class="langs" id="currencies" role="group" aria-label="Currency"></div>
-      <div class="langs" id="langs" role="group" aria-label="Language"></div>
+      <div class="top-actions">
+        <div class="lang-menu" id="langMenu">
+          <button type="button" class="icon-btn" id="langBtn" aria-expanded="false" aria-controls="langList">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>
+            <span class="lang-name" id="langCurrent"></span><span class="sr-only" id="langLabel"></span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <ul class="lang-list" id="langList" hidden></ul>
+        </div>
+        <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <span class="menu-label" data-i18n="menu"></span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main>
+  <main id="main">
     <section class="hero">
       <div class="wrap hero-grid">
         <div>
           <h1 id="tagline"></h1>
           <div class="cta-row">
             <a class="btn btn-primary bookLink" href="#"><span class="book-label" data-i18n="book_telegram"></span></a>
-            <a class="btn btn-ghost" id="callLink" href="#"><span data-i18n="call_us"></span></a>
+            <a class="btn btn-secondary" id="callLink" href="#"><span data-i18n="call_us"></span></a>
           </div>
           <p class="hero-meta"><span id="heroAddress"></span></p>
         </div>
@@ -51,7 +64,7 @@
 
     <section class="how">
       <div class="wrap">
-        <h2 data-i18n="how_title"></h2>
+        <div class="section-head"><h2 data-i18n="how_title"></h2></div>
         <ol class="steps">
           <li><span class="num">1</span><h3 data-i18n="step1_title"></h3><p data-i18n="step1_text"></p></li>
           <li><span class="num">2</span><h3 data-i18n="step2_title"></h3><p data-i18n="step2_text"></p></li>
@@ -62,8 +75,10 @@
 
     <section id="helper" class="alt">
       <div class="wrap narrow">
-        <h2 data-i18n="symptom_title"></h2>
-        <p class="lead" data-i18n="symptom_text"></p>
+        <div class="section-head">
+          <h2 data-i18n="symptom_title"></h2>
+          <p class="lead" data-i18n="symptom_text"></p>
+        </div>
         <div class="chips" id="symptomChips"></div>
         <div class="suggest" id="symptomResult" hidden>
           <p class="urgent" id="symptomUrgent" hidden><span data-i18n="symptom_urgent"></span> <a class="phoneLink" href="#"></a></p>
@@ -76,15 +91,20 @@
 
     <section id="services">
       <div class="wrap">
-        <h2 data-i18n="services_title"></h2>
-        <p class="fine" id="ratesNote" data-i18n="rates_note"></p>
+        <div class="section-head services-head">
+          <div>
+            <h2 data-i18n="services_title"></h2>
+            <p class="fine" id="ratesNote" data-i18n="rates_note"></p>
+          </div>
+          <div class="segmented" id="currencies" role="group"></div>
+        </div>
         <div class="cards" id="servicesList"></div>
       </div>
     </section>
 
     <section id="doctors" class="alt">
       <div class="wrap">
-        <h2 data-i18n="doctors_title"></h2>
+        <div class="section-head"><h2 data-i18n="doctors_title"></h2></div>
         <div class="cards doctors" id="doctorsList"></div>
       </div>
     </section>
@@ -113,7 +133,7 @@
 
     <section id="faq" class="alt">
       <div class="wrap narrow">
-        <h2 data-i18n="faq_title"></h2>
+        <div class="section-head"><h2 data-i18n="faq_title"></h2></div>
         <div id="faqList"></div>
       </div>
     </section>
@@ -127,7 +147,7 @@
       </div>
       <div class="estimate-actions">
         <span class="price" id="estimateTotal"></span>
-        <button type="button" class="btn btn-ghost small" id="estimateClear"><span data-i18n="estimate_clear"></span></button>
+        <button type="button" class="btn btn-secondary small" id="estimateClear"><span data-i18n="estimate_clear"></span></button>
       </div>
     </div>
   </div>

@@ -68,7 +68,10 @@
     "holidays_note": "Closed on public holidays.",
     "closures_title": "Closed on these days",
     "holiday": "Public holiday",
-    "holiday_moved": "moved day off"
+    "holiday_moved": "moved day off",
+    "menu": "Menu",
+    "skip": "Skip to content",
+    "language_label": "Language"
   },
   "bot": {
     "choose_language": "Please choose your language:",
