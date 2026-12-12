@@ -6,7 +6,7 @@
   var SYMBOLS = { USD: "${n}", EUR: "€{n}", TMT: "{n} TMT", RUB: "{n} ₽", TRY: "{n} ₺" };
   var clinic = null, locale = null, lang = "en", currency = "TMT";
   var symptom = null, estimate = [];
-  var cache = {};
+  var cache = {}, langNames = {};
 
   function $(id) { return document.getElementById(id); }
   function T(key) { return (locale && locale.site[key]) || key; }
@@ -105,6 +105,53 @@
     });
   }
 
+  // ---------- header: language menu + mobile navigation ----------
+  function renderLangMenu() {
+    var list = $("langList");
+    $("langMenu").hidden = clinic.languages.length < 2;
+    $("langCurrent").textContent = locale.language_name;
+    $("langLabel").textContent = T("language_label") + ": " + locale.language_name;
+    list.textContent = "";
+    clinic.languages.forEach(function (code) {
+      var li = el("li"), b = el("button", null, "");
+      b.type = "button"; b.lang = code;
+      b.setAttribute("aria-current", String(code === lang));
+      b.textContent = langNames[code] || code.toUpperCase();
+      b.addEventListener("click", function () { closeLangMenu(); if (code !== lang) setLang(code); $("langBtn").focus(); });
+      li.appendChild(b); list.appendChild(li);
+    });
+  }
+  function closeLangMenu() { $("langList").hidden = true; $("langBtn").setAttribute("aria-expanded", "false"); }
+  function closeNav() { $("nav").classList.remove("open"); $("menuBtn").setAttribute("aria-expanded", "false"); }
+  function wireHeader() {
+    $("langBtn").addEventListener("click", function () {
+      var open = $("langList").hidden;
+      $("langList").hidden = !open; $("langBtn").setAttribute("aria-expanded", String(open));
+      if (open) { closeNav(); var cur = $("langList").querySelector("[aria-current=true]"); if (cur) cur.focus(); }
+    });
+    $("menuBtn").addEventListener("click", function () {
+      var open = !$("nav").classList.contains("open");
+      $("nav").classList.toggle("open", open); $("menuBtn").setAttribute("aria-expanded", String(open));
+      if (open) closeLangMenu();
+    });
+    $("nav").addEventListener("click", function (e) { if (e.target.closest("a")) closeNav(); });
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest("#langMenu")) closeLangMenu();
+      if (!e.target.closest("#nav") && !e.target.closest("#menuBtn")) closeNav();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (!$("langList").hidden) { closeLangMenu(); $("langBtn").focus(); }
+      if ($("nav").classList.contains("open")) { closeNav(); $("menuBtn").focus(); }
+    });
+  }
+  // language names are shown in their own language ("Русский", "Türkmençe"), so load each locale's name once
+  function loadLanguageNames() {
+    return Promise.all(clinic.languages.map(function (code) {
+      return fetchJSON("data/locales/" + code + ".json").then(function (d) { langNames[code] = d.language_name; });
+    }));
+  }
+
   // ---------- rendering ----------
   function serviceCard(s, withEstimate) {
     var c = el("article", "card");
@@ -118,7 +165,7 @@
     actions.appendChild(bookButton(el("a", "btn btn-primary small"), s.id, T("book_this")));
     if (withEstimate) {
       var on = estimate.indexOf(s.id) >= 0;
-      var add = el("button", "btn btn-ghost small", on ? T("estimate_added") : T("estimate_add"));
+      var add = el("button", "btn btn-secondary small", on ? T("estimate_added") : T("estimate_add"));
       add.type = "button";
       add.setAttribute("aria-pressed", String(on));
       add.addEventListener("click", function () {
@@ -218,7 +265,7 @@
     document.documentElement.lang = lang;
     document.title = clinic.name + (clinic.demo ? " · Demo" : "");
     document.querySelectorAll("[data-i18n]").forEach(function (n) { n.textContent = T(n.getAttribute("data-i18n")); });
-    switcher("langs", clinic.languages, lang, function (c) { return c.toUpperCase(); }, setLang);
+    renderLangMenu();
     switcher("currencies", clinic.currency.display || [clinic.currency.base], currency, function (c) { return c; },
       function (c) { currency = c; store("currency", c); render(); });
     $("currencies").setAttribute("aria-label", T("currency_label"));
@@ -296,7 +343,8 @@
       clinic = data;
       currency = chooseCurrency();
       loadEstimate();
-      return setLang(chooseLang());
+      wireHeader();
+      return loadLanguageNames().then(function () { return setLang(chooseLang()); });
     })
     .catch(function (err) {
       document.querySelector("main").innerHTML = "<section><div class='wrap'><h2>Could not load clinic data</h2><p>Run scripts/build_site.sh and open _site/index.html through a local server.</p></div></section>";

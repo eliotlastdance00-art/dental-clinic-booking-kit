@@ -68,7 +68,10 @@
     "holidays_note": "Baýramçylyk günleri işlemeýäris.",
     "closures_title": "Bu günler işlemeýäris",
     "holiday": "Baýramçylyk güni",
-    "holiday_moved": "geçirilen dynç güni"
+    "holiday_moved": "geçirilen dynç güni",
+    "menu": "Menýu",
+    "skip": "Mazmuna geç",
+    "language_label": "Dil"
   },
   "bot": {
     "choose_language": "Diliňizi saýlaň:",
