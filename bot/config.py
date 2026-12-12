@@ -173,7 +173,7 @@ def validate(c: dict) -> None:
         if unknown or not sym.get("services"):
             raise ConfigError(f"symptom {sid}: services must list existing service ids (unknown: {unknown})")
 
-    for key in ["tagline", "address"]:
+    for key in ["tagline", "subtitle", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)
     for i, f in enumerate(c.get("faq", [])):
