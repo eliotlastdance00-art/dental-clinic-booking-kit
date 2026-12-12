@@ -16,20 +16,37 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 
 ### Website (`site/`)
 - One-page site: services and prices, doctors, opening hours, contact details and FAQ
-- Language switcher (EN / RU / TK) that remembers the visitor's choice
-- "Book on Telegram" buttons that open the bot straight in the booking flow
-- Works on phones, has a dark mode, and needs no build tools or framework
-- Hosted free on GitHub Pages
+- **Language switcher** (EN / RU / TK) and **currency switcher** (TMT / USD / EUR), both remembered per visitor
+- **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show the clinic phone first. It is a booking helper, not a diagnosis.
+- **Price estimate:** add services to an estimate and see the total in the chosen currency
+- **Book** buttons open the Telegram bot with that service already selected (`?start=book_<service>`)
+- Works on phones, has a dark mode, and needs no build tools or framework. Hosted free on GitHub Pages.
 
 ### Telegram bot (`bot/`)
-- **Booking flow:** service → doctor → day → free time → name → phone → confirm
-- **Real availability:** only free slots are shown, using opening hours, a lunch break, service length and a minimum notice period
+**Smart booking**
+- **⚡ Earliest available:** one tap books the first free time across all suitable doctors
+- **Any doctor:** shows every free time and assigns the doctor with the lighter schedule that day
+- **Symptom helper** inside the bot, with a call-back button for urgent cases
+- **Real availability:** only free slots are shown, using opening hours, breaks, public holidays, blocked days, service length and a minimum notice period
 - **No double booking:** an atomic database check stops two patients from taking the same time
-- **Reminders** 24 hours and 2 hours before the visit (both configurable)
-- **My appointments:** patients can see and cancel their upcoming visits
-- **Urgent help:** shows the clinic phone and lets a patient ask for a call back. The clinic gets an URGENT alert. The bot never gives medical advice.
-- **For the clinic:** instant alerts for new and cancelled bookings, plus `/today` and `/tomorrow` schedules
-- Three languages, picked automatically from the patient's Telegram settings and changeable at any time
+
+**Fewer no-shows, more returning patients**
+- **Reminders** 24 h and 2 h before the visit. The 24 h reminder asks **"Will you come?"** with *I'll come / Cancel* buttons.
+- **Waiting list:** when a day is full, patients can ask to be notified. When someone cancels, everyone waiting for that day gets a message and the first to book gets the slot.
+- **Feedback after the visit** (1–5 stars). High ratings are invited to leave a Google review. Low ratings go privately to the clinic.
+- **Recall:** e.g. 6 months after a check-up or cleaning, the patient is invited to book again (skipped if they already came back)
+
+**For the clinic**
+- Instant alerts for new and cancelled bookings, urgent call-back requests and low ratings
+- `/today`, `/tomorrow`: schedule with attendance status (✅ confirmed / ❔ not yet)
+- `/block 2030-01-15 [doctor_id]`, `/unblock …`, `/blocks`: close a day for the whole clinic or one doctor
+- `/stats [days]`: bookings, cancellation rate, confirmations, revenue, top services, busiest day, average rating
+- `/export`: all appointments as a CSV file that opens in Excel
+- A morning summary of the day's appointments
+
+**Patients:** "My appointments" to see and cancel visits, urgent help with a call-back request, and three languages picked automatically from Telegram settings.
+
+**Prices** are kept in manat (TMT) and also shown in USD and EUR using rates from the config.
 
 ## One config for everything
 
@@ -38,10 +55,14 @@ Everything specific to a clinic lives in [`config/clinic.json`](config/clinic.js
 | Section | What you set |
 |---|---|
 | `name`, `phone`, `address`, `tagline` | Clinic details (translated per language) |
+| `currency` | Base currency for prices (e.g. `TMT`), extra display currencies and their rates |
+| `holidays` | Yearly closed dates as `MM-DD` (Turkmenistan public holidays by default; add movable holidays yourself) |
+| `symptoms` | Symptom helper entries: label, suggested services, `urgent` flag |
+| `feedback` | Feedback request delay and your Google review link |
 | `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for clinic alerts |
 | `hours`, `breaks`, `timezone` | Opening hours per weekday (`null` = closed) and breaks |
-| `booking` | Slot size, how many days ahead, minimum notice, reminder times |
-| `services` | Id, duration (minutes), price, name and description |
+| `booking` | Slot size, days ahead, minimum notice, reminder times, attendance reminder, waiting list, morning summary time |
+| `services` | Id, duration (minutes), price, name, description, optional `recall_months` |
 | `doctors` | Name, role, and which services each doctor provides |
 | `faq` | Questions and answers |
 | `telegram_bot_username` | Your bot's username, used by the website buttons |
@@ -79,22 +100,25 @@ Push to `main`. The **Deploy website** workflow builds `_site/` and publishes it
 pip install -r requirements-dev.txt
 pytest
 ```
-The tests cover config validation, matching keys and placeholders in all three languages, slot calculation (hours, breaks, notice, overlaps), double-booking protection, cancellation rules and reminder timing.
+The tests cover config validation, matching keys and placeholders in all three languages, currency conversion, slot calculation (hours, breaks, holidays, notice, overlaps), earliest slot and any-doctor assignment, double-booking protection, waiting list, attendance confirmation, feedback and recall timing, statistics, CSV export, and the background job that sends reminders, feedback requests and recall messages.
 
 ## Project layout
 ```
 config/clinic.json     clinic data shared by the website and the bot
 locales/*.json         interface texts (site + bot) for EN / RU / TK
-bot/                   Telegram bot (python-telegram-bot 22)
+bot/app.py             Telegram handlers and background jobs (python-telegram-bot 22)
+bot/slots.py           availability, earliest slot, any-doctor assignment (pure functions)
+bot/storage.py         SQLite: appointments, waiting list, blocked days, ratings
+bot/stats.py, money.py statistics, CSV export, currency formatting
 site/                  static website (HTML, CSS, vanilla JS)
 scripts/build_site.sh  copies site + config + locales into _site/
 tests/                 pytest suite
 ```
 
 ## Roadmap
-- Google Sheets export of bookings
-- Admin commands to block days or slots (holidays, doctor leave)
+- Google Sheets sync of bookings
 - Patients reschedule in one step
+- Web admin dashboard
 - Deployment guide for a free cloud VM
 
 ## License

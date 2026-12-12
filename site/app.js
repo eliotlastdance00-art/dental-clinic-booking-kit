@@ -1,8 +1,11 @@
 // Renders the clinic website from data/clinic.json and data/locales/<lang>.json.
+// Features: language + currency switchers, symptom helper, price estimate, Telegram deep links.
 (function () {
   "use strict";
   var DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-  var clinic = null, locale = null, lang = "en";
+  var SYMBOLS = { USD: "${n}", EUR: "€{n}", TMT: "{n} TMT", RUB: "{n} ₽", TRY: "{n} ₺" };
+  var clinic = null, locale = null, lang = "en", currency = "TMT";
+  var symptom = null, estimate = [];
   var cache = {};
 
   function $(id) { return document.getElementById(id); }
@@ -19,7 +22,10 @@
     return e;
   }
   function store(key, value) {
-    try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; }
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch (e) { return null; }
   }
   function fetchJSON(url) {
     if (!cache[url]) cache[url] = fetch(url).then(function (r) {
@@ -28,36 +34,149 @@
     });
     return cache[url];
   }
-  function price(svc) {
-    return svc.price === 0 ? T("price_free") : (clinic.currency_symbol || "$") + svc.price;
+
+  // ---------- money (same rules as bot/money.py) ----------
+  function convert(amount, code) {
+    var cur = clinic.currency;
+    return code === cur.base ? amount : amount / cur.rates[code];
+  }
+  function fmt(amount, code) {
+    var n = String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return (SYMBOLS[code] || "{n} " + code).replace("{n}", n);
+  }
+  function price(amount) {
+    if (amount === 0) return T("price_free");
+    var s = fmt(convert(amount, currency), currency);
+    return currency === clinic.currency.base ? s : "≈ " + s;
   }
 
+  // ---------- Telegram ----------
+  function botUser() { return (clinic.telegram_bot_username || "").replace(/^@/, ""); }
+  function bookUrl(serviceId) {
+    var u = botUser();
+    return u ? "https://t.me/" + encodeURIComponent(u) + "?start=" + (serviceId ? "book_" + serviceId : "book") : null;
+  }
+  function bookButton(a, serviceId, label) {
+    var url = bookUrl(serviceId);
+    a.className = a.className || "btn btn-primary";
+    if (url) {
+      a.href = url; a.target = "_blank"; a.rel = "noopener";
+      a.removeAttribute("aria-disabled");
+      a.textContent = label || T("book_telegram");
+    } else {
+      a.removeAttribute("href");
+      a.setAttribute("aria-disabled", "true");
+      a.textContent = label ? label : T("bot_soon");
+      if (label) a.title = T("bot_soon");
+    }
+    return a;
+  }
+
+  // ---------- preferences ----------
+  function chooseFrom(list, candidates) {
+    return candidates.filter(function (x) { return x && list.indexOf(x) >= 0; })[0] || list[0];
+  }
   function chooseLang() {
-    var langs = clinic.languages;
-    var fromUrl = new URLSearchParams(location.search).get("lang");
-    var saved = store("lang");
-    var browser = (navigator.language || "").slice(0, 2).toLowerCase();
-    return [fromUrl, saved, browser, clinic.default_language].filter(function (x) { return x && langs.indexOf(x) >= 0; })[0];
+    var q = new URLSearchParams(location.search);
+    return chooseFrom(clinic.languages, [q.get("lang"), store("lang"), (navigator.language || "").slice(0, 2).toLowerCase(), clinic.default_language]);
   }
+  function chooseCurrency() {
+    var q = new URLSearchParams(location.search);
+    var list = clinic.currency.display || [clinic.currency.base];
+    return chooseFrom(list, [(q.get("currency") || "").toUpperCase(), store("currency"), clinic.currency.base]);
+  }
+  function loadEstimate() {
+    try { estimate = JSON.parse(store("estimate") || "[]").filter(function (id) { return serviceById(id); }); }
+    catch (e) { estimate = []; }
+  }
+  function saveEstimate() { store("estimate", JSON.stringify(estimate)); }
+  function serviceById(id) { return clinic.services.filter(function (s) { return s.id === id; })[0]; }
 
-  function renderLangButtons() {
-    var box = $("langs");
+  function switcher(boxId, items, active, label, onPick) {
+    var box = $(boxId);
     box.textContent = "";
-    clinic.languages.forEach(function (code) {
-      var b = el("button", null, code.toUpperCase());
+    if (items.length < 2) { box.hidden = true; return; }
+    items.forEach(function (code) {
+      var b = el("button", null, label(code));
       b.type = "button";
-      b.setAttribute("aria-pressed", String(code === lang));
-      b.title = code;
-      b.addEventListener("click", function () { setLang(code); });
+      b.setAttribute("aria-pressed", String(code === active));
+      b.addEventListener("click", function () { onPick(code); });
       box.appendChild(b);
     });
+  }
+
+  // ---------- rendering ----------
+  function serviceCard(s, withEstimate) {
+    var c = el("article", "card");
+    c.appendChild(el("h3", null, pick(s.name)));
+    c.appendChild(el("p", null, pick(s.description)));
+    var meta = el("div", "meta");
+    meta.appendChild(el("span", "price", price(s.price)));
+    meta.appendChild(el("span", "dur", T("duration_min").replace("{n}", s.duration)));
+    c.appendChild(meta);
+    var actions = el("div", "card-actions");
+    actions.appendChild(bookButton(el("a", "btn btn-primary small"), s.id, T("book_this")));
+    if (withEstimate) {
+      var on = estimate.indexOf(s.id) >= 0;
+      var add = el("button", "btn btn-ghost small", on ? T("estimate_added") : T("estimate_add"));
+      add.type = "button";
+      add.setAttribute("aria-pressed", String(on));
+      add.addEventListener("click", function () {
+        var i = estimate.indexOf(s.id);
+        if (i >= 0) estimate.splice(i, 1); else estimate.push(s.id);
+        saveEstimate(); renderServices(); renderEstimate();
+      });
+      actions.appendChild(add);
+    }
+    c.appendChild(actions);
+    return c;
+  }
+
+  function renderServices() {
+    var box = $("servicesList");
+    box.textContent = "";
+    clinic.services.forEach(function (s) { box.appendChild(serviceCard(s, true)); });
+    $("ratesNote").hidden = (clinic.currency.display || []).length < 2;
+  }
+
+  function renderEstimate() {
+    var bar = $("estimate");
+    if (!estimate.length) { bar.hidden = true; return; }
+    var total = estimate.reduce(function (sum, id) { return sum + serviceById(id).price; }, 0);
+    $("estimateCount").textContent = T("estimate_items").replace("{n}", estimate.length);
+    $("estimateTotal").textContent = price(total);
+    bar.hidden = false;
+  }
+
+  function renderSymptoms() {
+    var list = clinic.symptoms || [];
+    $("helper").hidden = !list.length;
+    var chips = $("symptomChips");
+    chips.textContent = "";
+    list.forEach(function (sym) {
+      var b = el("button", "chip", pick(sym.label));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(symptom === sym.id));
+      b.addEventListener("click", function () { symptom = symptom === sym.id ? null : sym.id; renderSymptoms(); });
+      chips.appendChild(b);
+    });
+    var current = list.filter(function (s) { return s.id === symptom; })[0];
+    $("symptomResult").hidden = !current;
+    if (!current) return;
+    $("symptomUrgent").hidden = !current.urgent;
+    var box = $("symptomServices");
+    box.textContent = "";
+    current.services.forEach(function (id) { var s = serviceById(id); if (s) box.appendChild(serviceCard(s, false)); });
   }
 
   function render() {
     document.documentElement.lang = lang;
     document.title = clinic.name + (clinic.demo ? " · Demo" : "");
     document.querySelectorAll("[data-i18n]").forEach(function (n) { n.textContent = T(n.getAttribute("data-i18n")); });
-    renderLangButtons();
+    switcher("langs", clinic.languages, lang, function (c) { return c.toUpperCase(); }, setLang);
+    switcher("currencies", clinic.currency.display || [clinic.currency.base], currency, function (c) { return c; },
+      function (c) { currency = c; store("currency", c); render(); });
+    $("currencies").setAttribute("aria-label", T("currency_label"));
 
     $("clinicName").textContent = clinic.name;
     $("footName").textContent = clinic.name;
@@ -66,38 +185,22 @@
     $("tagline").textContent = pick(clinic.tagline);
     $("heroAddress").textContent = "📍 " + pick(clinic.address);
     $("address").textContent = pick(clinic.address);
+    $("holidaysNote").hidden = !(clinic.holidays || []).length;
 
     var tel = "tel:" + (clinic.phone || "").replace(/[^\d+]/g, "");
-    $("phone").textContent = clinic.phone || "";
-    $("phone").href = tel;
+    document.querySelectorAll(".phoneLink").forEach(function (a) { a.textContent = clinic.phone || ""; a.href = tel; });
     $("callLink").href = tel;
 
-    var bot = (clinic.telegram_bot_username || "").replace(/^@/, "");
     document.querySelectorAll(".bookLink").forEach(function (a) {
-      if (bot) {
-        a.href = "https://t.me/" + encodeURIComponent(bot) + "?start=book";
-        a.target = "_blank"; a.rel = "noopener";
-        a.removeAttribute("aria-disabled");
-        a.querySelector(".book-label").textContent = T("book_telegram");
-      } else {
-        a.removeAttribute("href");
-        a.setAttribute("aria-disabled", "true");
-        a.querySelector(".book-label").textContent = T("bot_soon");
-      }
+      var label = a.querySelector(".book-label");
+      var url = bookUrl(null);
+      if (url) { a.href = url; a.target = "_blank"; a.rel = "noopener"; a.removeAttribute("aria-disabled"); label.textContent = T("book_telegram"); }
+      else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); label.textContent = T("bot_soon"); }
     });
 
-    var services = $("servicesList");
-    services.textContent = "";
-    clinic.services.forEach(function (s) {
-      var c = el("article", "card");
-      c.appendChild(el("h3", null, pick(s.name)));
-      c.appendChild(el("p", null, pick(s.description)));
-      var meta = el("div", "meta");
-      meta.appendChild(el("span", "price", price(s)));
-      meta.appendChild(el("span", "dur", T("duration_min").replace("{n}", s.duration)));
-      c.appendChild(meta);
-      services.appendChild(c);
-    });
+    renderSymptoms();
+    renderServices();
+    renderEstimate();
 
     var doctors = $("doctorsList");
     doctors.textContent = "";
@@ -140,8 +243,15 @@
     });
   }
 
+  $("estimateClear").addEventListener("click", function () { estimate = []; saveEstimate(); renderServices(); renderEstimate(); });
+
   fetchJSON("data/clinic.json")
-    .then(function (data) { clinic = data; return setLang(chooseLang()); })
+    .then(function (data) {
+      clinic = data;
+      currency = chooseCurrency();
+      loadEstimate();
+      return setLang(chooseLang());
+    })
     .catch(function (err) {
       document.querySelector("main").innerHTML = "<section><div class='wrap'><h2>Could not load clinic data</h2><p>Run scripts/build_site.sh and open _site/index.html through a local server.</p></div></section>";
       console.error(err);

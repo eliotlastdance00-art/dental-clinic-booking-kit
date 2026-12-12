@@ -27,6 +27,23 @@ CREATE TABLE IF NOT EXISTS appointments (
     created_at TEXT NOT NULL,
     reminders  TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS waitlist (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    chat_id    INTEGER NOT NULL,
+    lang       TEXT NOT NULL,
+    service_id TEXT NOT NULL,
+    doctor_id  TEXT,
+    day        TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    notified   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS blocks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    day        TEXT NOT NULL,
+    doctor_id  TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_appt_doctor_start ON appointments (doctor_id, start);
 CREATE INDEX IF NOT EXISTS idx_appt_user ON appointments (user_id, start);
 """
@@ -43,6 +60,15 @@ class Storage:
         self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first release (safe to run on every start)."""
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(appointments)")}
+        for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
+                         ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0")]:
+            if col not in have:
+                self.db.execute(f"ALTER TABLE appointments ADD COLUMN {col} {ddl}")
 
     # ---- language ----
     def get_lang(self, user_id: int) -> str | None:
@@ -125,3 +151,108 @@ class Storage:
         row = self.db.execute("SELECT reminders FROM appointments WHERE id = ?", (appt_id,)).fetchone()
         sent = set(filter(None, row["reminders"].split(","))) | {f"{h:g}"}
         self.db.execute("UPDATE appointments SET reminders = ? WHERE id = ?", (",".join(sorted(sent)), appt_id))
+
+    # ---- attendance confirmation ----
+    def confirm_attendance(self, appt_id: int, user_id: int, now: datetime) -> sqlite3.Row | None:
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_id = ? AND status = 'booked' AND start > ?",
+                              (appt_id, user_id, now.strftime(FMT))).fetchone()
+        if row:
+            self.db.execute("UPDATE appointments SET confirmed = 1 WHERE id = ?", (appt_id,))
+        return row
+
+    def get(self, appt_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM appointments WHERE id = ?", (appt_id,)).fetchone()
+
+    # ---- blocked days (holidays, doctor leave) ----
+    def add_block(self, day: date, doctor_id: str | None, now: datetime) -> bool:
+        if self.db.execute("SELECT 1 FROM blocks WHERE day = ? AND doctor_id IS ?", (day.isoformat(), doctor_id)).fetchone():
+            return False
+        self.db.execute("INSERT INTO blocks (day, doctor_id, created_at) VALUES (?, ?, ?)", (day.isoformat(), doctor_id, now.strftime(FMT)))
+        return True
+
+    def remove_block(self, day: date, doctor_id: str | None) -> bool:
+        cur = self.db.execute("DELETE FROM blocks WHERE day = ? AND doctor_id IS ?", (day.isoformat(), doctor_id))
+        return cur.rowcount > 0
+
+    def is_blocked(self, doctor_id: str, day: date) -> bool:
+        return self.db.execute("SELECT 1 FROM blocks WHERE day = ? AND (doctor_id IS NULL OR doctor_id = ?) LIMIT 1",
+                               (day.isoformat(), doctor_id)).fetchone() is not None
+
+    def blocks_from(self, day: date) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM blocks WHERE day >= ? ORDER BY day, doctor_id", (day.isoformat(),)).fetchall()
+
+    def count_on(self, day: date, doctor_id: str | None) -> int:
+        lo = datetime(day.year, day.month, day.day).strftime(FMT)
+        hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
+        q = "SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start >= ? AND start < ?"
+        args = [lo, hi]
+        if doctor_id:
+            q += " AND doctor_id = ?"; args.append(doctor_id)
+        return self.db.execute(q, args).fetchone()[0]
+
+    # ---- waitlist ----
+    def add_waitlist(self, *, user_id: int, chat_id: int, lang: str, service_id: str, doctor_id: str | None, day: date, now: datetime) -> bool:
+        dup = self.db.execute("SELECT 1 FROM waitlist WHERE user_id = ? AND service_id = ? AND day = ? AND doctor_id IS ? AND notified = 0",
+                              (user_id, service_id, day.isoformat(), doctor_id)).fetchone()
+        if dup:
+            return False
+        self.db.execute("INSERT INTO waitlist (user_id, chat_id, lang, service_id, doctor_id, day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (user_id, chat_id, lang, service_id, doctor_id, day.isoformat(), now.strftime(FMT)))
+        return True
+
+    def waiting_for(self, day: date, doctor_id: str) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM waitlist WHERE day = ? AND notified = 0 AND (doctor_id IS NULL OR doctor_id = ?) "
+                               "ORDER BY created_at, id", (day.isoformat(), doctor_id)).fetchall()
+
+    def get_waitlist(self, wl_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM waitlist WHERE id = ?", (wl_id,)).fetchone()
+
+    def mark_waitlist_notified(self, wl_id: int) -> None:
+        self.db.execute("UPDATE waitlist SET notified = 1 WHERE id = ?", (wl_id,))
+
+    # ---- feedback after the visit ----
+    def due_feedback(self, now: datetime, delay_hours: float) -> list[sqlite3.Row]:
+        upper = (now - timedelta(hours=delay_hours)).strftime(FMT)
+        lower = (now - timedelta(days=3)).strftime(FMT)  # don't ask about old visits (e.g. after downtime)
+        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND feedback_sent = 0 AND end <= ? AND end >= ?",
+                               (upper, lower)).fetchall()
+
+    def mark_feedback_sent(self, appt_id: int) -> None:
+        self.db.execute("UPDATE appointments SET feedback_sent = 1 WHERE id = ?", (appt_id,))
+
+    def set_rating(self, appt_id: int, user_id: int, rating: int) -> sqlite3.Row | None:
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_id = ? AND rating IS NULL", (appt_id, user_id)).fetchone()
+        if row:
+            self.db.execute("UPDATE appointments SET rating = ? WHERE id = ?", (rating, appt_id))
+        return row
+
+    # ---- recall (e.g. check-up every 6 months) ----
+    def due_recalls(self, now: datetime, recall_months: dict[str, int]) -> list[sqlite3.Row]:
+        out = []
+        if not recall_months:
+            return out
+        marks = ",".join("?" * len(recall_months))
+        rows = self.db.execute(f"SELECT * FROM appointments WHERE status = 'booked' AND recall_sent = 0 AND end <= ? AND service_id IN ({marks})",
+                               (now.strftime(FMT), *recall_months)).fetchall()
+        for r in rows:
+            due_at = _dt(r["end"]) + timedelta(days=round(30.44 * recall_months[r["service_id"]]))
+            if due_at > now:
+                continue
+            later = self.db.execute("SELECT 1 FROM appointments WHERE user_id = ? AND status = 'booked' AND start > ? LIMIT 1",
+                                    (r["user_id"], r["end"])).fetchone()
+            if later:  # the patient already came back or booked again
+                self.mark_recall_sent(r["id"])
+                continue
+            out.append(r)
+        return out
+
+    def mark_recall_sent(self, appt_id: int) -> None:
+        self.db.execute("UPDATE appointments SET recall_sent = 1 WHERE id = ?", (appt_id,))
+
+    # ---- reporting ----
+    def appointments_between(self, lo: datetime, hi: datetime) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM appointments WHERE start >= ? AND start < ? ORDER BY start",
+                               (lo.strftime(FMT), hi.strftime(FMT))).fetchall()
+
+    def all_appointments(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM appointments ORDER BY start").fetchall()

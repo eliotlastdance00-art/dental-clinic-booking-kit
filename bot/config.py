@@ -127,6 +127,40 @@ def validate(c: dict) -> None:
         if not any(sid in d["services"] for d in c["doctors"]):
             raise ConfigError(f"service {sid} has no doctor who provides it")
 
+    cur = c.get("currency")
+    if not isinstance(cur, dict) or not cur.get("base"):
+        raise ConfigError("currency.base is required, e.g. {\"base\": \"TMT\", \"display\": [\"TMT\", \"USD\"], \"rates\": {\"USD\": 3.5}}")
+    for code in cur.get("display", [cur["base"]]):
+        if code != cur["base"] and not (isinstance(cur.get("rates", {}).get(code), (int, float)) and cur["rates"][code] > 0):
+            raise ConfigError(f"currency.rates.{code} must be a positive number (base units per 1 {code})")
+
+    for i, h in enumerate(c.get("holidays", [])):
+        if not (isinstance(h, str) and re.match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", h)):
+            raise ConfigError(f"holidays[{i}] '{h}' must be MM-DD")
+    for s in c["services"]:
+        rm = s.get("recall_months")
+        if rm is not None and (not isinstance(rm, int) or rm <= 0):
+            raise ConfigError(f"service {s['id']}: recall_months must be a positive integer")
+    for key in ["confirm_reminder_hours"]:
+        v = b.get(key)
+        if v is not None and (not isinstance(v, (int, float)) or v <= 0):
+            raise ConfigError(f"booking.{key} must be a positive number")
+    if "daily_summary_time" in b:
+        _hm_to_min(b["daily_summary_time"], "booking.daily_summary_time")
+    fb = c.get("feedback", {})
+    if fb and (not isinstance(fb.get("delay_hours", 2), (int, float)) or fb.get("delay_hours", 2) <= 0):
+        raise ConfigError("feedback.delay_hours must be a positive number")
+    sym_ids = set()
+    for sym in c.get("symptoms", []):
+        sid = sym.get("id")
+        if not sid or not re.match(r"^[a-z0-9_-]{1,24}$", sid) or sid in sym_ids:
+            raise ConfigError(f"symptom id '{sid}' is missing, invalid or duplicated")
+        sym_ids.add(sid)
+        _need_langs(sym.get("label"), langs, f"symptom {sid}.label")
+        unknown = [x for x in sym.get("services", []) if x not in ids]
+        if unknown or not sym.get("services"):
+            raise ConfigError(f"symptom {sid}: services must list existing service ids (unknown: {unknown})")
+
     for key in ["tagline", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)
