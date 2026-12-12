@@ -28,9 +28,14 @@
   "telegram_bot_username": "",
   "map_url": "",
   "tagline": {
-    "en": "Gentle, modern dental care. Book your visit in 30 seconds.",
-    "ru": "Бережная современная стоматология. Запишитесь на приём за 30 секунд.",
-    "tk": "Ünsli we döwrebap diş bejergisi. Kabula 30 sekuntda ýazylyň."
+    "en": "Gentle, modern dental care",
+    "ru": "Бережная современная стоматология",
+    "tk": "Ünsli we döwrebap diş bejergisi"
+  },
+  "subtitle": {
+    "en": "Check-ups, cleaning, fillings and whitening. Book in under a minute and we will remind you before your visit.",
+    "ru": "Осмотр, чистка, пломбы и отбеливание. Запишитесь меньше чем за минуту — мы напомним о приёме.",
+    "tk": "Barlag, arassalaýyş, plomba we agartmak. Bir minudyň içinde ýazylyň, kabulyňyzy size ýatladarys."
   },
   "address": {
     "en": "1 Demo Street, Demo City",

@@ -56,20 +56,116 @@
     var u = botUser();
     return u ? "https://t.me/" + encodeURIComponent(u) + "?start=" + (serviceId ? "book_" + serviceId : "book") : null;
   }
+  var ICON = {
+    phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+    telegram: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.5 4.3 2.9 11.5c-1.3.5-1.2 1.3-.2 1.6l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.5-1.1zM9.6 14.3l-.4 4-1.4-4.6 10.4-6.6-8.6 7.2z"/></svg>'
+  };
+  function tel() { return "tel:" + (clinic.phone || "").replace(/[^\d+]/g, ""); }
+  // Book button: opens the Telegram bot when configured, otherwise calls the clinic. Never a dead button.
   function bookButton(a, serviceId, label) {
     var url = bookUrl(serviceId);
     a.className = a.className || "btn btn-primary";
     if (url) {
       a.href = url; a.target = "_blank"; a.rel = "noopener";
-      a.removeAttribute("aria-disabled");
-      a.textContent = label || T("book_telegram");
+      a.innerHTML = ICON.telegram;
+      a.appendChild(document.createTextNode(label || T("book_cta")));
+      a.title = T("book_in_telegram");
     } else {
-      a.removeAttribute("href");
-      a.setAttribute("aria-disabled", "true");
-      a.textContent = label ? label : T("bot_soon");
-      if (label) a.title = T("bot_soon");
+      a.href = tel(); a.removeAttribute("target");
+      a.innerHTML = ICON.phone;
+      a.appendChild(document.createTextNode(label || T("call_to_book")));
+      a.title = T("call_to_book");
     }
     return a;
+  }
+
+  // ---------- clinic clock: status is computed in the clinic's time zone, not the visitor's ----------
+  function toMin(hm) { var p = hm.split(":"); return +p[0] * 60 + +p[1]; }
+  function clinicNow() {
+    var parts = {};
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: clinic.timezone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date())
+        .forEach(function (p) { parts[p.type] = p.value; });
+    } catch (e) { var n = new Date(); return { day: addDays(n, 0), min: n.getHours() * 60 + n.getMinutes() }; }
+    return { day: new Date(+parts.year, +parts.month - 1, +parts.day), min: +parts.hour * 60 + +parts.minute };
+  }
+  function dayInfo(d, closed) {
+    var hol = closed[iso(d)], h = clinic.hours[DAYS[(d.getDay() + 6) % 7]];
+    return { holiday: hol || null, hours: hol ? null : h };
+  }
+  function openStatus() {
+    var now = clinicNow(), closed = closedDays(now.day.getFullYear(), now.day.getFullYear() + 1);
+    var today = dayInfo(now.day, closed), breaks = clinic.breaks || [];
+    if (today.hours) {
+      var open = toMin(today.hours[0]), close = toMin(today.hours[1]);
+      // a break that runs until closing time simply ends the day early (e.g. Saturday 10-14 with lunch 13-14)
+      breaks.forEach(function (br) { if (toMin(br[0]) < close && toMin(br[1]) >= close && toMin(br[0]) > open) close = toMin(br[0]); });
+      if (now.min >= open && now.min < close) {
+        for (var i = 0; i < breaks.length; i++) {
+          if (now.min >= toMin(breaks[i][0]) && now.min < toMin(breaks[i][1])) return { state: "break", text: T("status_break").replace("{t}", breaks[i][1]) };
+        }
+        var until = close;
+        breaks.forEach(function (br) { if (toMin(br[0]) > now.min && toMin(br[0]) < until) until = toMin(br[0]); });
+        until = String(Math.floor(until / 60)).padStart(2, "0") + ":" + String(until % 60).padStart(2, "0");
+        return { state: "open", text: T("status_open").replace("{t}", until) };
+      }
+      if (now.min < open) return { state: "closed", text: T("status_opens").replace("{day}", T("day_today")).replace("{t}", today.hours[0]) };
+    }
+    for (var k = 1; k <= 14; k++) {
+      var d = addDays(now.day, k), info = dayInfo(d, closed);
+      if (!info.hours) continue;
+      var dayName = k === 1 ? T("day_tomorrow") : locale.weekdays_short[(d.getDay() + 6) % 7];
+      var key = today.holiday ? "status_holiday" : "status_opens";
+      return { state: "closed", text: T(key).replace("{name}", pick(today.holiday && today.holiday.name) || T("holiday"))
+        .replace("{day}", dayName).replace("{t}", info.hours[0]) };
+    }
+    return null;
+  }
+  function todayHoursText() {
+    var now = clinicNow(), info = dayInfo(now.day, closedDays(now.day.getFullYear(), now.day.getFullYear()));
+    if (info.holiday) return T("closed") + " · " + (pick(info.holiday.name) || T("holiday"));
+    return info.hours ? info.hours[0] + " – " + info.hours[1] : T("closed");
+  }
+
+  function renderHero() {
+    var st = openStatus();
+    $("status").hidden = !st;
+    if (st) { $("status").className = "status " + st.state; $("statusText").textContent = st.text; }
+    $("tagline").textContent = pick(clinic.tagline);
+    $("subtitle").textContent = pick(clinic.subtitle);
+    $("subtitle").hidden = !pick(clinic.subtitle);
+    document.querySelectorAll(".bookMain").forEach(function (a) { bookButton(a, null); });
+    var sec = $("heroSecondary");
+    if (botUser()) { sec.href = tel(); sec.innerHTML = ICON.phone; sec.appendChild(document.createTextNode(clinic.phone)); }
+    else { sec.href = "#services"; sec.textContent = T("see_services"); }
+    document.querySelectorAll(".phoneBtn").forEach(function (a) { a.href = tel(); a.innerHTML = ICON.phone; a.appendChild(document.createTextNode(T("call"))); a.hidden = !botUser(); });
+
+    var trust = $("trust");
+    trust.textContent = "";
+    [T("trust_doctors").replace("{n}", clinic.doctors.length), T("trust_prices"),
+     botUser() ? T("trust_reminders") : T("trust_call")].forEach(function (t) { trust.appendChild(el("li", null, t)); });
+
+    $("infoTitle").textContent = T("info_title");
+    $("infoToday").textContent = todayHoursText();
+    $("infoAddress").textContent = pick(clinic.address);
+    $("mapLink").hidden = !clinic.map_url;
+    if (clinic.map_url) $("mapLink").href = clinic.map_url;
+    $("infoLangs").textContent = clinic.languages.map(function (c) { return langNames[c] || c; }).join(", ");
+    $("how").hidden = !botUser();
+  }
+
+  // mobile action bar: appears once the hero buttons have scrolled out of view
+  function wireActionBar() {
+    var bar = $("actionbar"), cta = $("heroCta");
+    if (!("IntersectionObserver" in window)) { bar.classList.add("show"); return; }
+    new IntersectionObserver(function (entries) {
+      var show = !entries[0].isIntersecting;
+      bar.classList.toggle("show", show);
+      bar.setAttribute("aria-hidden", String(!show));
+      bar.querySelectorAll("a").forEach(function (a) { a.tabIndex = show ? 0 : -1; });
+      document.body.classList.toggle("has-actionbar", show);
+    }).observe(cta);
   }
 
   // ---------- preferences ----------
@@ -274,22 +370,12 @@
     $("footName").textContent = clinic.name;
     $("year").textContent = new Date().getFullYear();
     $("demoBanner").hidden = !clinic.demo;
-    $("tagline").textContent = pick(clinic.tagline);
-    $("heroAddress").textContent = "📍 " + pick(clinic.address);
     $("address").textContent = pick(clinic.address);
     $("holidaysNote").hidden = !(clinic.holidays || []).length && !(clinic.holidays_dated || []).length;
     renderClosures();
 
-    var tel = "tel:" + (clinic.phone || "").replace(/[^\d+]/g, "");
-    document.querySelectorAll(".phoneLink").forEach(function (a) { a.textContent = clinic.phone || ""; a.href = tel; });
-    $("callLink").href = tel;
-
-    document.querySelectorAll(".bookLink").forEach(function (a) {
-      var label = a.querySelector(".book-label");
-      var url = bookUrl(null);
-      if (url) { a.href = url; a.target = "_blank"; a.rel = "noopener"; a.removeAttribute("aria-disabled"); label.textContent = T("book_telegram"); }
-      else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); label.textContent = T("bot_soon"); }
-    });
+    document.querySelectorAll(".phoneLink").forEach(function (a) { a.textContent = clinic.phone || ""; a.href = tel(); });
+    renderHero();
 
     renderSymptoms();
     renderServices();
@@ -344,6 +430,7 @@
       currency = chooseCurrency();
       loadEstimate();
       wireHeader();
+      wireActionBar();
       return loadLanguageNames().then(function () { return setLang(chooseLang()); });
     })
     .catch(function (err) {

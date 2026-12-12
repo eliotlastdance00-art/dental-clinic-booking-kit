@@ -44,25 +44,37 @@
   <main id="main">
     <section class="hero">
       <div class="wrap hero-grid">
-        <div>
+        <div class="hero-text">
+          <p class="status" id="status" hidden><span class="dot" aria-hidden="true"></span><span id="statusText"></span></p>
           <h1 id="tagline"></h1>
-          <div class="cta-row">
-            <a class="btn btn-primary bookLink" href="#"><span class="book-label" data-i18n="book_telegram"></span></a>
-            <a class="btn btn-secondary" id="callLink" href="#"><span data-i18n="call_us"></span></a>
+          <p class="lead hero-lead" id="subtitle"></p>
+          <div class="cta-row" id="heroCta">
+            <a class="btn btn-primary bookMain" href="#"></a>
+            <a class="btn btn-secondary" id="heroSecondary" href="#"></a>
           </div>
-          <p class="hero-meta"><span id="heroAddress"></span></p>
+          <ul class="trust" id="trust"></ul>
         </div>
-        <div class="hero-card" aria-hidden="true">
-          <div class="chat">
-            <div class="bubble in" data-i18n="step1_title"></div>
-            <div class="bubble out">10:30</div>
-            <div class="bubble in ok">✅ <span data-i18n="step3_title"></span></div>
-          </div>
-        </div>
+        <aside class="info-card" aria-labelledby="infoTitle">
+          <h2 class="info-title" id="infoTitle"></h2>
+          <dl class="info-list">
+            <div><dt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span data-i18n="today_label"></span></dt><dd id="infoToday"></dd></div>
+            <div><dt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+              <span data-i18n="address_label"></span></dt><dd><span id="infoAddress"></span> <a id="mapLink" href="#" target="_blank" rel="noopener" hidden data-i18n="map_link"></a></dd></div>
+            <div><dt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+              <span data-i18n="phone_label"></span></dt><dd><a class="phoneLink" href="#"></a></dd></div>
+            <div><dt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg>
+              <span data-i18n="languages_label"></span></dt><dd id="infoLangs"></dd></div>
+          </dl>
+        </aside>
       </div>
     </section>
 
-    <section class="how">
+    <section class="how" id="how">
       <div class="wrap">
         <div class="section-head"><h2 data-i18n="how_title"></h2></div>
         <ol class="steps">
@@ -126,7 +138,7 @@
             <dt data-i18n="address_label"></dt><dd id="address"></dd>
             <dt data-i18n="phone_label"></dt><dd><a id="phone" class="phoneLink" href="#"></a></dd>
           </dl>
-          <a class="btn btn-primary bookLink" href="#"><span class="book-label" data-i18n="book_telegram"></span></a>
+          <a class="btn btn-primary bookMain" href="#"></a>
         </div>
       </div>
     </section>
@@ -138,6 +150,11 @@
       </div>
     </section>
   </main>
+
+  <div class="actionbar" id="actionbar" aria-hidden="true">
+    <a class="btn btn-secondary phoneBtn" href="#" tabindex="-1"></a>
+    <a class="btn btn-primary bookMain" href="#" tabindex="-1"></a>
+  </div>
 
   <div class="estimate" id="estimate" hidden>
     <div class="wrap estimate-row">
