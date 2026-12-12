@@ -250,28 +250,35 @@
 
   // ---------- rendering ----------
   function serviceCard(s, withEstimate) {
-    var c = el("article", "card");
-    c.appendChild(el("h3", null, pick(s.name)));
-    c.appendChild(el("p", null, pick(s.description)));
-    var meta = el("div", "meta");
-    meta.appendChild(el("span", "price", price(s.price)));
-    meta.appendChild(el("span", "dur", T("duration_min").replace("{n}", s.duration)));
-    c.appendChild(meta);
-    var actions = el("div", "card-actions");
-    actions.appendChild(bookButton(el("a", "btn btn-primary small"), s.id, T("book_this")));
+    var c = el("article", "card service");
+    var head = el("div", "service-head");
+    head.appendChild(el("h3", null, pick(s.name)));
+    head.appendChild(el("span", "dur", T("duration_min").replace("{n}", s.duration)));
+    c.appendChild(head);
+    c.appendChild(el("p", "service-desc", pick(s.description)));
+    var foot = el("div", "service-foot");
+    var pr = el("div", "price-box");
+    pr.appendChild(el("span", "price", price(s.price)));
+    if (currency !== clinic.currency.base && s.price) pr.appendChild(el("span", "price-base", fmt(s.price, clinic.currency.base)));
+    foot.appendChild(pr);
+    foot.appendChild(bookButton(el("a", "btn btn-primary small"), s.id, T("book_this")));
+    c.appendChild(foot);
     if (withEstimate) {
       var on = estimate.indexOf(s.id) >= 0;
-      var add = el("button", "btn btn-secondary small", on ? T("estimate_added") : T("estimate_add"));
-      add.type = "button";
-      add.setAttribute("aria-pressed", String(on));
-      add.addEventListener("click", function () {
+      var lab = el("label", "check");
+      var box = el("input"); box.type = "checkbox"; box.checked = on;
+      box.addEventListener("change", function () {
         var i = estimate.indexOf(s.id);
-        if (i >= 0) estimate.splice(i, 1); else estimate.push(s.id);
-        saveEstimate(); renderServices(); renderEstimate();
+        if (box.checked && i < 0) estimate.push(s.id);
+        if (!box.checked && i >= 0) estimate.splice(i, 1);
+        c.classList.toggle("selected", box.checked);
+        saveEstimate(); renderEstimate();
       });
-      actions.appendChild(add);
+      lab.appendChild(box);
+      lab.appendChild(el("span", null, T("estimate_add")));
+      c.appendChild(lab);
+      c.classList.toggle("selected", on);
     }
-    c.appendChild(actions);
     return c;
   }
 
@@ -279,7 +286,13 @@
     var box = $("servicesList");
     box.textContent = "";
     clinic.services.forEach(function (s) { box.appendChild(serviceCard(s, true)); });
-    $("ratesNote").hidden = (clinic.currency.display || []).length < 2;
+    var cur = clinic.currency, multi = (cur.display || []).length > 1;
+    $("currencyPick").hidden = !multi;
+    $("ratesNote").hidden = !multi;
+    if (multi) {
+      var usd = cur.rates && cur.rates.USD;
+      $("ratesNote").textContent = (usd ? T("rates_note").replace("{usd}", usd) : T("rates_note_generic")).split("{base}").join(cur.base);
+    }
   }
 
   function renderEstimate() {
@@ -287,7 +300,9 @@
     if (!estimate.length) { bar.hidden = true; return; }
     var total = estimate.reduce(function (sum, id) { return sum + serviceById(id).price; }, 0);
     $("estimateCount").textContent = T("estimate_items").replace("{n}", estimate.length);
-    $("estimateTotal").textContent = price(total);
+    var tot = $("estimateTotal");
+    tot.textContent = price(total);
+    if (currency !== clinic.currency.base) tot.appendChild(el("small", null, fmt(total, clinic.currency.base)));
     bar.hidden = false;
   }
 
@@ -422,7 +437,10 @@
     });
   }
 
-  $("estimateClear").addEventListener("click", function () { estimate = []; saveEstimate(); renderServices(); renderEstimate(); });
+  $("estimateClear").addEventListener("click", function () {
+    estimate = []; saveEstimate(); renderServices(); renderEstimate();
+    var first = document.querySelector("#servicesList input[type=checkbox]"); if (first) first.focus();
+  });
 
   fetchJSON("data/clinic.json")
     .then(function (data) {

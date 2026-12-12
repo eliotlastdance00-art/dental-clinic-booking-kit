@@ -106,11 +106,15 @@
         <div class="section-head services-head">
           <div>
             <h2 data-i18n="services_title"></h2>
-            <p class="fine" id="ratesNote" data-i18n="rates_note"></p>
+            <p class="lead" data-i18n="services_lead"></p>
           </div>
-          <div class="segmented" id="currencies" role="group"></div>
+          <div class="currency-pick" id="currencyPick">
+            <span class="currency-label" id="currencyLabel" data-i18n="currency_label"></span>
+            <div class="segmented" id="currencies" role="group" aria-labelledby="currencyLabel"></div>
+          </div>
         </div>
-        <div class="cards" id="servicesList"></div>
+        <div class="cards services" id="servicesList"></div>
+        <p class="fine" id="ratesNote"></p>
       </div>
     </section>
 
@@ -156,14 +160,15 @@
     <a class="btn btn-primary bookMain" href="#" tabindex="-1"></a>
   </div>
 
-  <div class="estimate" id="estimate" hidden>
+  <div class="estimate" id="estimate" hidden role="region" aria-labelledby="estimateTitle">
     <div class="wrap estimate-row">
-      <div>
-        <strong data-i18n="estimate_title"></strong> · <span id="estimateCount"></span>
+      <div class="estimate-text">
+        <strong id="estimateTitle" data-i18n="estimate_title"></strong>
+        <span class="estimate-count" id="estimateCount"></span>
         <div class="fine" data-i18n="estimate_note"></div>
       </div>
       <div class="estimate-actions">
-        <span class="price" id="estimateTotal"></span>
+        <span class="estimate-total" id="estimateTotal" aria-live="polite"></span>
         <button type="button" class="btn btn-secondary small" id="estimateClear"><span data-i18n="estimate_clear"></span></button>
       </div>
     </div>
