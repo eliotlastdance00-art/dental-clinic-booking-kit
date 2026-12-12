@@ -1,0 +1,192 @@
+{
+  "id": "implantologist",
+  "theme": "calm",
+  "title": {
+    "en": "Implantologist",
+    "ru": "Имплантолог",
+    "tk": "Implantolog"
+  },
+  "tagline": {
+    "en": "A new tooth that looks and feels natural",
+    "ru": "Новый зуб, как свой",
+    "tk": "Öz dişiň ýaly täze diş"
+  },
+  "subtitle": {
+    "en": "Dental implants from planning to the final crown. Start with a consultation and a 3D scan.",
+    "ru": "Имплантация зубов от планирования до коронки. Начните с консультации и 3D-снимка.",
+    "tk": "Meýilnamadan täje çenli diş implantasiýasy. Maslahatdan we 3D suratdan başlaň."
+  },
+  "services": [
+    {
+      "id": "consult",
+      "duration": 30,
+      "price": 100,
+      "name": {
+        "en": "Implant consultation",
+        "ru": "Консультация имплантолога",
+        "tk": "Implantolog maslahaty"
+      },
+      "description": {
+        "en": "Exam, options and an honest estimate.",
+        "ru": "Осмотр, варианты и честная оценка стоимости.",
+        "tk": "Barlag, görnüşler we dogry baha hasaby."
+      }
+    },
+    {
+      "id": "cbct",
+      "duration": 20,
+      "price": 250,
+      "name": {
+        "en": "3D scan (CBCT)",
+        "ru": "3D-снимок (КЛКТ)",
+        "tk": "3D rentgen (KLKT)"
+      },
+      "description": {
+        "en": "Shows bone volume to plan the implant.",
+        "ru": "Показывает объём кости для планирования.",
+        "tk": "Implanty meýilleşdirmek üçin süňküň möçberini görkezýär."
+      }
+    },
+    {
+      "id": "implant",
+      "duration": 90,
+      "price": 4500,
+      "name": {
+        "en": "Implant placement (one tooth)",
+        "ru": "Установка импланта (один зуб)",
+        "tk": "Implant oturtmak (bir diş)"
+      },
+      "description": {
+        "en": "Titanium implant under local anaesthetic.",
+        "ru": "Титановый имплант под местной анестезией.",
+        "tk": "Ýerli agyrysyzlandyryş bilen titan implant."
+      }
+    },
+    {
+      "id": "crown",
+      "duration": 60,
+      "price": 2500,
+      "name": {
+        "en": "Crown on implant",
+        "ru": "Коронка на имплант",
+        "tk": "Implantyň üstüne täç"
+      },
+      "description": {
+        "en": "The visible tooth, matched to your colour.",
+        "ru": "Видимая часть зуба в цвет ваших зубов.",
+        "tk": "Dişiň görünýän bölegi, öz reňkiňize laýyk."
+      }
+    },
+    {
+      "id": "bone_graft",
+      "duration": 90,
+      "price": 3000,
+      "name": {
+        "en": "Bone grafting / sinus lift",
+        "ru": "Костная пластика / синус-лифтинг",
+        "tk": "Süňk gurluşy / sinus-lift"
+      },
+      "description": {
+        "en": "Adds bone where it is too thin for an implant.",
+        "ru": "Наращивание кости, если её мало для импланта.",
+        "tk": "Implant üçin süňk ýeterlik bolmasa, süňk goşulýar."
+      }
+    },
+    {
+      "id": "implant_care",
+      "duration": 30,
+      "price": 150,
+      "name": {
+        "en": "Implant check and cleaning",
+        "ru": "Осмотр и чистка импланта",
+        "tk": "Implant barlagy we arassalamak"
+      },
+      "description": {
+        "en": "Keeps the implant healthy for years.",
+        "ru": "Сохраняет имплант здоровым на годы.",
+        "tk": "Implanty köp ýyllap sagdyn saklaýar."
+      },
+      "recall_months": 6
+    }
+  ],
+  "symptoms": [
+    {
+      "id": "missing",
+      "urgent": false,
+      "label": {
+        "en": "A tooth is missing",
+        "ru": "Нет зуба",
+        "tk": "Bir dişim ýok"
+      },
+      "services": [
+        "consult",
+        "cbct"
+      ]
+    },
+    {
+      "id": "denture",
+      "urgent": false,
+      "label": {
+        "en": "My denture is loose",
+        "ru": "Протез плохо держится",
+        "tk": "Protezim gowy durmaýar"
+      },
+      "services": [
+        "consult",
+        "cbct"
+      ]
+    },
+    {
+      "id": "long_gap",
+      "urgent": false,
+      "label": {
+        "en": "Tooth was removed long ago",
+        "ru": "Зуб удалён давно",
+        "tk": "Diş köpden bäri çekilen"
+      },
+      "services": [
+        "consult",
+        "cbct",
+        "bone_graft"
+      ]
+    },
+    {
+      "id": "implant_pain",
+      "urgent": true,
+      "label": {
+        "en": "Pain or swelling around an implant",
+        "ru": "Боль или отёк вокруг импланта",
+        "tk": "Implantyň töwereginde agyry ýa-da çiş"
+      },
+      "services": [
+        "consult"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": {
+        "en": "Does implant surgery hurt?",
+        "ru": "Больно ли ставить имплант?",
+        "tk": "Implant oturtmak agyrylymy?"
+      },
+      "a": {
+        "en": "It is done under local anaesthetic. Most patients compare it with a tooth extraction.",
+        "ru": "Под местной анестезией. Большинство сравнивают это с удалением зуба.",
+        "tk": "Ýerli agyrysyzlandyryş bilen edilýär. Köp näsaglar ony diş çekmek bilen deňeşdirýär."
+      }
+    },
+    {
+      "q": {
+        "en": "How long does an implant last?",
+        "ru": "Сколько служит имплант?",
+        "tk": "Implant näçe wagt hyzmat edýär?"
+      },
+      "a": {
+        "en": "With good care, many years — often for life. Regular check-ups help.",
+        "ru": "При хорошем уходе — многие годы, часто всю жизнь.",
+        "tk": "Gowy ideg edilse köp ýyllap, köplenç ömürlik."
+      }
+    }
+  ]
+}

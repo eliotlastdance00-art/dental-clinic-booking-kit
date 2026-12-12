@@ -1,4 +1,6 @@
-"""SQLite storage for patients' language choice and appointments."""
+"""SQLite storage for patients' language choice and appointments (one doctor per database).
+
+The doctor_id columns are kept so databases created by the multi-doctor version still open; new rows use DOCTOR."""
 from __future__ import annotations
 
 import sqlite3
@@ -6,6 +8,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 FMT = "%Y-%m-%dT%H:%M"
+DOCTOR = "doctor"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -44,7 +47,7 @@ CREATE TABLE IF NOT EXISTS blocks (
     doctor_id  TEXT,
     created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_appt_doctor_start ON appointments (doctor_id, start);
+CREATE INDEX IF NOT EXISTS idx_appt_start ON appointments (start);
 CREATE INDEX IF NOT EXISTS idx_appt_user ON appointments (user_id, start);
 """
 
@@ -80,28 +83,28 @@ class Storage:
                         "ON CONFLICT(user_id) DO UPDATE SET lang = excluded.lang", (user_id, lang))
 
     # ---- appointments ----
-    def busy(self, doctor_id: str, day: date) -> list[tuple[datetime, datetime]]:
+    def busy(self, day: date) -> list[tuple[datetime, datetime]]:
         lo = datetime(day.year, day.month, day.day).strftime(FMT)
         hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
-        rows = self.db.execute("SELECT start, end FROM appointments WHERE doctor_id = ? AND status = 'booked' "
-                               "AND start < ? AND end > ?", (doctor_id, hi, lo)).fetchall()
+        rows = self.db.execute("SELECT start, end FROM appointments WHERE status = 'booked' "
+                               "AND start < ? AND end > ?", (hi, lo)).fetchall()
         return [(_dt(r["start"]), _dt(r["end"])) for r in rows]
 
-    def book(self, *, user_id: int, chat_id: int, lang: str, service_id: str, doctor_id: str,
+    def book(self, *, user_id: int, chat_id: int, lang: str, service_id: str,
              start: datetime, end: datetime, name: str, phone: str, now: datetime) -> int | None:
-        """Insert an appointment unless it overlaps another one for the same doctor. Atomic."""
+        """Insert an appointment unless it overlaps another booked one. Atomic."""
         s, e = start.strftime(FMT), end.strftime(FMT)
         cur = self.db.cursor()
         cur.execute("BEGIN IMMEDIATE")
         try:
-            clash = cur.execute("SELECT 1 FROM appointments WHERE doctor_id = ? AND status = 'booked' "
-                                "AND start < ? AND end > ? LIMIT 1", (doctor_id, e, s)).fetchone()
+            clash = cur.execute("SELECT 1 FROM appointments WHERE status = 'booked' "
+                                "AND start < ? AND end > ? LIMIT 1", (e, s)).fetchone()
             if clash:
                 cur.execute("ROLLBACK")
                 return None
             cur.execute("INSERT INTO appointments (user_id, chat_id, lang, service_id, doctor_id, start, end, name, phone, created_at) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (user_id, chat_id, lang, service_id, doctor_id, s, e, name, phone, now.strftime(FMT)))
+                        (user_id, chat_id, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT)))
             new_id = cur.lastrowid
             cur.execute("COMMIT")
             return new_id
@@ -125,7 +128,7 @@ class Storage:
         lo = datetime(day.year, day.month, day.day).strftime(FMT)
         hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
         return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND start >= ? AND start < ? "
-                               "ORDER BY start, doctor_id", (lo, hi)).fetchall()
+                               "ORDER BY start", (lo, hi)).fetchall()
 
     # ---- reminders ----
     def due_reminders(self, now: datetime, hours: list[float]) -> list[tuple[sqlite3.Row, float]]:
@@ -163,46 +166,42 @@ class Storage:
     def get(self, appt_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM appointments WHERE id = ?", (appt_id,)).fetchone()
 
-    # ---- blocked days (holidays, doctor leave) ----
-    def add_block(self, day: date, doctor_id: str | None, now: datetime) -> bool:
-        if self.db.execute("SELECT 1 FROM blocks WHERE day = ? AND doctor_id IS ?", (day.isoformat(), doctor_id)).fetchone():
+    # ---- closed days (vacation, conference, sick day) ----
+    def add_block(self, day: date, now: datetime) -> bool:
+        if self.is_blocked(day):
             return False
-        self.db.execute("INSERT INTO blocks (day, doctor_id, created_at) VALUES (?, ?, ?)", (day.isoformat(), doctor_id, now.strftime(FMT)))
+        self.db.execute("INSERT INTO blocks (day, doctor_id, created_at) VALUES (?, NULL, ?)", (day.isoformat(), now.strftime(FMT)))
         return True
 
-    def remove_block(self, day: date, doctor_id: str | None) -> bool:
-        cur = self.db.execute("DELETE FROM blocks WHERE day = ? AND doctor_id IS ?", (day.isoformat(), doctor_id))
+    def remove_block(self, day: date) -> bool:
+        cur = self.db.execute("DELETE FROM blocks WHERE day = ?", (day.isoformat(),))
         return cur.rowcount > 0
 
-    def is_blocked(self, doctor_id: str, day: date) -> bool:
-        return self.db.execute("SELECT 1 FROM blocks WHERE day = ? AND (doctor_id IS NULL OR doctor_id = ?) LIMIT 1",
-                               (day.isoformat(), doctor_id)).fetchone() is not None
+    def is_blocked(self, day: date) -> bool:
+        return self.db.execute("SELECT 1 FROM blocks WHERE day = ? LIMIT 1", (day.isoformat(),)).fetchone() is not None
 
     def blocks_from(self, day: date) -> list[sqlite3.Row]:
-        return self.db.execute("SELECT * FROM blocks WHERE day >= ? ORDER BY day, doctor_id", (day.isoformat(),)).fetchall()
+        return self.db.execute("SELECT DISTINCT day FROM blocks WHERE day >= ? ORDER BY day", (day.isoformat(),)).fetchall()
 
-    def count_on(self, day: date, doctor_id: str | None) -> int:
+    def count_on(self, day: date) -> int:
         lo = datetime(day.year, day.month, day.day).strftime(FMT)
         hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
-        q = "SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start >= ? AND start < ?"
-        args = [lo, hi]
-        if doctor_id:
-            q += " AND doctor_id = ?"; args.append(doctor_id)
-        return self.db.execute(q, args).fetchone()[0]
+        return self.db.execute("SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start >= ? AND start < ?",
+                               (lo, hi)).fetchone()[0]
 
     # ---- waitlist ----
-    def add_waitlist(self, *, user_id: int, chat_id: int, lang: str, service_id: str, doctor_id: str | None, day: date, now: datetime) -> bool:
-        dup = self.db.execute("SELECT 1 FROM waitlist WHERE user_id = ? AND service_id = ? AND day = ? AND doctor_id IS ? AND notified = 0",
-                              (user_id, service_id, day.isoformat(), doctor_id)).fetchone()
+    def add_waitlist(self, *, user_id: int, chat_id: int, lang: str, service_id: str, day: date, now: datetime) -> bool:
+        dup = self.db.execute("SELECT 1 FROM waitlist WHERE user_id = ? AND service_id = ? AND day = ? AND notified = 0",
+                              (user_id, service_id, day.isoformat())).fetchone()
         if dup:
             return False
-        self.db.execute("INSERT INTO waitlist (user_id, chat_id, lang, service_id, doctor_id, day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (user_id, chat_id, lang, service_id, doctor_id, day.isoformat(), now.strftime(FMT)))
+        self.db.execute("INSERT INTO waitlist (user_id, chat_id, lang, service_id, doctor_id, day, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)",
+                        (user_id, chat_id, lang, service_id, day.isoformat(), now.strftime(FMT)))
         return True
 
-    def waiting_for(self, day: date, doctor_id: str) -> list[sqlite3.Row]:
-        return self.db.execute("SELECT * FROM waitlist WHERE day = ? AND notified = 0 AND (doctor_id IS NULL OR doctor_id = ?) "
-                               "ORDER BY created_at, id", (day.isoformat(), doctor_id)).fetchall()
+    def waiting_for(self, day: date) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM waitlist WHERE day = ? AND notified = 0 ORDER BY created_at, id",
+                               (day.isoformat(),)).fetchall()
 
     def get_waitlist(self, wl_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM waitlist WHERE id = ?", (wl_id,)).fetchone()

@@ -35,7 +35,7 @@ def compute(rows, clinic: dict, now: datetime) -> dict:
     }
 
 
-EXPORT_FIELDS = ["id", "start", "end", "service_id", "doctor_id", "name", "phone", "status", "confirmed", "rating", "lang", "created_at"]
+EXPORT_FIELDS = ["id", "start", "end", "service_id", "name", "phone", "status", "confirmed", "rating", "lang", "created_at"]
 
 
 def to_csv(rows) -> bytes:
