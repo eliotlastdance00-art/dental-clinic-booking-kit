@@ -1,8 +1,9 @@
 """Telegram handlers.
 
-Patients: language, smart booking (earliest slot, any doctor, symptom helper), services, hours,
+One bot per doctor.
+Patients: language, smart booking (earliest free time, symptom helper), services, hours,
 my appointments, waiting list, attendance confirmation, feedback, urgent call-back.
-Clinic: instant alerts, /today /tomorrow, /block /unblock /blocks, /stats, /export, morning summary.
+Doctor: instant alerts, /today /tomorrow, /block /unblock /blocks, /stats, /export, morning summary.
 Background jobs: reminders, feedback requests, recall messages."""
 from __future__ import annotations
 
@@ -24,15 +25,14 @@ from . import stats as stats_mod
 from .config import DAYS, text
 from .i18n import Translator
 from .money import fmt, price_text
-from .slots import bookable_days, doctors_for, earliest_slot, free_by_time
+from .slots import bookable_days, earliest_slot, free_times
 from .storage import FMT, Storage
 
 warnings.filterwarnings("ignore", category=PTBUserWarning)  # per_message notice for mixed handlers
 log = logging.getLogger("dental-bot")
 
-SERVICE, DOCTOR, DAY, TIME, NAME, PHONE, CONFIRM = range(7)
+SERVICE, WHEN, DAY, TIME, NAME, PHONE, CONFIRM = range(7)
 EMERGENCY_PHONE = 20
-ANY = "any"
 
 
 class ClinicBot:
@@ -43,7 +43,6 @@ class ClinicBot:
         self.tr = Translator(clinic["languages"], clinic["default_language"])
         self.tz = ZoneInfo(clinic["timezone"])
         self.services = {s["id"]: s for s in clinic["services"]}
-        self.doctors = {d["id"]: d for d in clinic["doctors"]}
         self.symptoms = {s["id"]: s for s in clinic.get("symptoms", [])}
         self.owner_lang = clinic.get("owner_language", clinic["default_language"])
 
@@ -66,8 +65,11 @@ class ClinicBot:
     def svc_name(self, sid: str, lang: str) -> str:
         return html.escape(text(self.services[sid]["name"], lang)) if sid in self.services else sid
 
-    def doc_name(self, did: str, lang: str) -> str:
-        return html.escape(text(self.doctors[did]["name"], lang)) if did in self.doctors else did
+    def doctor_name(self, lang: str) -> str:
+        return html.escape(text(self.c["doctor"]["name"], lang))
+
+    def doctor_title(self, lang: str) -> str:
+        return html.escape(text(self.c["doctor"]["title"], lang))
 
     def menu_markup(self, lang: str) -> InlineKeyboardMarkup:
         t = lambda k: self.t(lang, k)
@@ -82,7 +84,7 @@ class ClinicBot:
         return InlineKeyboardMarkup([[Btn(self.t(lang, "main_menu"), callback_data="menu")]])
 
     def welcome_text(self, lang: str) -> str:
-        s = self.t(lang, "welcome", clinic=html.escape(self.c["name"]))
+        s = self.t(lang, "welcome", doctor=self.doctor_name(lang), title=self.doctor_title(lang))
         if self.c.get("demo"):
             s += "\n\n" + self.t(lang, "demo_note")
         return s
@@ -109,7 +111,7 @@ class ClinicBot:
 
     def appt_fields(self, lang: str, row) -> dict:
         start = datetime.strptime(row["start"], FMT)
-        return dict(service=self.svc_name(row["service_id"], lang), doctor=self.doc_name(row["doctor_id"], lang),
+        return dict(service=self.svc_name(row["service_id"], lang), doctor=self.doctor_name(lang),
                     date=self.tr.date(lang, start.date()), time=start.strftime("%H:%M"),
                     name=html.escape(row["name"]), phone=html.escape(row["phone"]))
 
@@ -121,11 +123,8 @@ class ClinicBot:
             return None
         return ("+" if s.startswith("+") else "") + digits
 
-    def candidates(self, service_id: str, doctor: str) -> list[str]:
-        return doctors_for(self.c, service_id) if doctor == ANY else [doctor]
-
-    def free_map(self, service_id: str, doctor: str, day: date) -> dict[datetime, str]:
-        return free_by_time(self.c, day, service_id, self.candidates(service_id, doctor), self.db.busy, self.db.is_blocked, self.now())
+    def free_list(self, service_id: str, day: date) -> list[datetime]:
+        return free_times(self.c, day, service_id, self.db.busy, self.db.is_blocked, self.now())
 
     def is_owner(self, update: Update) -> bool:
         return bool(self.owner) and update.effective_chat.id == self.owner
@@ -225,8 +224,8 @@ class ClinicBot:
     async def offer_freed_slot(self, context: ContextTypes.DEFAULT_TYPE, row) -> None:
         """A booking was cancelled: tell everyone waiting for that day (first to book wins)."""
         day = datetime.strptime(row["start"], FMT).date()
-        for wl in self.db.waiting_for(day, row["doctor_id"]):
-            if not self.free_map(wl["service_id"], wl["doctor_id"] or ANY, day):
+        for wl in self.db.waiting_for(day):
+            if not self.free_list(wl["service_id"], day):
                 continue
             lang = wl["lang"]
             try:
@@ -242,9 +241,8 @@ class ClinicBot:
         lang = self.lang(update)
         ud = context.user_data
         day = date.fromisoformat(ud["day"])
-        doctor = ud.get("doctor", ANY)
         added = self.db.add_waitlist(user_id=update.effective_user.id, chat_id=update.effective_chat.id, lang=lang,
-                                     service_id=ud["service"], doctor_id=None if doctor == ANY else doctor, day=day, now=self.now())
+                                     service_id=ud["service"], day=day, now=self.now())
         key = "waitlist_added" if added else "waitlist_exists"
         await self.show(update, self.t(lang, key, date=self.tr.date(lang, day)), self.back_to_menu(lang))
         context.user_data.clear()
@@ -255,7 +253,7 @@ class ClinicBot:
         if not wl or wl["user_id"] != update.effective_user.id:
             return await self.book_start(update, context)
         context.user_data.clear()
-        context.user_data.update(service=wl["service_id"], doctor=wl["doctor_id"] or ANY, day=wl["day"])
+        context.user_data.update(service=wl["service_id"], day=wl["day"])
         return await self.ask_time(update, context, date.fromisoformat(wl["day"]))
 
     # ================= booking conversation =================
@@ -311,51 +309,42 @@ class ClinicBot:
         return await self.choose_service(update, context, sid)
 
     async def choose_service(self, update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str) -> int:
-        """Doctor step, with a one-tap 'earliest available' shortcut."""
+        """When step: one tap for the earliest free time, or pick another day."""
         lang = self.lang(update)
         context.user_data.clear()
         context.user_data["service"] = sid
-        docs = doctors_for(self.c, sid)
         rows = []
-        early = earliest_slot(self.c, sid, docs, self.db.busy, self.db.is_blocked, self.now())
+        early = earliest_slot(self.c, sid, self.db.busy, self.db.is_blocked, self.now())
         if early:
-            t, did = early
-            rows.append([Btn(self.t(lang, "earliest_btn", date=self.tr.date(lang, t.date()), time=t.strftime("%H:%M"),
-                                 doctor=text(self.doctors[did]["name"], lang)), callback_data=f"early:{did}:{t.strftime(FMT)}")])
-        if len(docs) > 1:
-            rows.append([Btn(self.t(lang, "any_doctor"), callback_data=f"doc:{ANY}")])
-            rows += [[Btn(f"{text(self.doctors[d]['name'], lang)} · {text(self.doctors[d]['role'], lang)}", callback_data=f"doc:{d}")] for d in docs]
-        else:
-            rows.append([Btn(self.t(lang, "other_day"), callback_data=f"doc:{docs[0]}")])
+            rows.append([Btn(self.t(lang, "earliest_btn", date=self.tr.date(lang, early.date()), time=early.strftime("%H:%M")),
+                             callback_data=f"early:{early.strftime(FMT)}")])
+        rows.append([Btn(self.t(lang, "other_day"), callback_data="other")])
         rows.append([Btn(self.t(lang, "back"), callback_data="book")])
-        await self.show(update, self.t(lang, "choose_doctor"), InlineKeyboardMarkup(rows))
-        return DOCTOR
+        body = self.t(lang, "when_title", service=self.svc_name(sid, lang)) if early else self.t(lang, "no_free_soon")
+        await self.show(update, body, InlineKeyboardMarkup(rows))
+        return WHEN
 
     async def pick_earliest(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        _, did, stamp = update.callback_query.data.split(":", 2)
+        stamp = update.callback_query.data.split(":", 1)[1]
         try:
             start = datetime.strptime(stamp, FMT)
         except ValueError:
             return await self.book_start(update, context)
-        if did not in self.doctors or "service" not in context.user_data:
+        if "service" not in context.user_data:
             return await self.book_start(update, context)
-        context.user_data.update(doctor=did, day=start.date().isoformat(), time=start.strftime("%H:%M"))
+        context.user_data.update(day=start.date().isoformat(), time=start.strftime("%H:%M"))
         return await self.ask_name(update, context)
 
-    async def pick_doctor(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        did = update.callback_query.data.split(":", 1)[1]
-        sid = context.user_data.get("service")
-        if sid is None or (did != ANY and (did not in self.doctors or sid not in self.doctors[did]["services"])):
+    async def pick_other_day(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        if "service" not in context.user_data:
             return await self.book_start(update, context)
-        context.user_data["doctor"] = did
         return await self.ask_day(update, context)
 
     async def ask_day(self, update: Update, context: ContextTypes.DEFAULT_TYPE, note: str | None = None,
                       waitlist: bool = False) -> int:
         lang = self.lang(update)
         ud = context.user_data
-        cands = self.candidates(ud["service"], ud["doctor"])
-        days = [d for d in bookable_days(self.c, self.now().date()) if any(not self.db.is_blocked(x, d) for x in cands)]
+        days = [d for d in bookable_days(self.c, self.now().date()) if not self.db.is_blocked(d)]
         buttons = [Btn(self.tr.date(lang, d), callback_data=f"day:{d.isoformat()}") for d in days]
         rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)]
         if waitlist and self.c["booking"].get("waitlist", True):
@@ -376,7 +365,7 @@ class ClinicBot:
     async def ask_time(self, update: Update, context: ContextTypes.DEFAULT_TYPE, day: date, note: str | None = None) -> int:
         lang = self.lang(update)
         ud = context.user_data
-        free = self.free_map(ud["service"], ud["doctor"], day)
+        free = self.free_list(ud["service"], day)
         if not free:
             return await self.ask_day(update, context, note=self.t(lang, "no_slots"), waitlist=True)
         buttons = [Btn(s.strftime("%H:%M"), callback_data=f"time:{s.strftime('%H:%M')}") for s in free]
@@ -424,22 +413,21 @@ class ClinicBot:
             pass
         return await self.show_summary(update, context)
 
-    def resolve_doctor(self, ud: dict) -> tuple[datetime, str | None]:
-        """Start time of the chosen slot, and the doctor who can take it right now (None if gone)."""
+    def resolve_slot(self, ud: dict) -> tuple[datetime, bool]:
+        """Start time of the chosen slot, and whether it is still free right now."""
         day = date.fromisoformat(ud["day"])
         h, m = map(int, ud["time"].split(":"))
         start = datetime(day.year, day.month, day.day, h, m)
-        free = self.free_map(ud["service"], ud["doctor"], day)
-        return start, free.get(start)
+        return start, start in self.free_list(ud["service"], day)
 
     async def show_summary(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         lang = self.lang(update)
         ud = context.user_data
-        start, doctor = self.resolve_doctor(ud)
-        if doctor is None:
+        start, ok = self.resolve_slot(ud)
+        if not ok:
             return await self.ask_time(update, context, start.date(), note=self.t(lang, "slot_taken"))
         svc = self.services[ud["service"]]
-        body = self.t(lang, "summary", service=self.svc_name(svc["id"], lang), doctor=self.doc_name(doctor, lang),
+        body = self.t(lang, "summary", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
                       date=self.tr.date(lang, start.date()), time=ud["time"], name=html.escape(ud["name"]),
                       phone=html.escape(ud["phone"]), price=self.price(lang, svc, approx=True))
         markup = InlineKeyboardMarkup([[Btn(self.t(lang, "confirm"), callback_data="confirm"),
@@ -450,18 +438,18 @@ class ClinicBot:
     async def confirm(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         lang = self.lang(update)
         ud = context.user_data
-        if not all(k in ud for k in ("service", "doctor", "day", "time", "name", "phone")):
+        if not all(k in ud for k in ("service", "day", "time", "name", "phone")):
             return await self.menu(update, context)
         svc = self.services[ud["service"]]
-        start, doctor = self.resolve_doctor(ud)   # re-check: time may have passed or been taken
+        start, ok = self.resolve_slot(ud)   # re-check: time may have passed or been taken
         appt_id = None
-        if doctor:
+        if ok:
             appt_id = self.db.book(user_id=update.effective_user.id, chat_id=update.effective_chat.id, lang=lang,
-                                   service_id=svc["id"], doctor_id=doctor, start=start,
+                                   service_id=svc["id"], start=start,
                                    end=start + timedelta(minutes=svc["duration"]), name=ud["name"], phone=ud["phone"], now=self.now())
         if appt_id is None:
             return await self.ask_time(update, context, start.date(), note=self.t(lang, "slot_taken"))
-        await self.show(update, self.t(lang, "booked", service=self.svc_name(svc["id"], lang), doctor=self.doc_name(doctor, lang),
+        await self.show(update, self.t(lang, "booked", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
                                        date=self.tr.date(lang, start.date()), time=ud["time"]), self.back_to_menu(lang))
         await self.notify_owner(context, "owner_new", **self.appt_fields(self.owner_lang, self.db.get(appt_id)))
         context.user_data.clear()
@@ -478,7 +466,7 @@ class ClinicBot:
         return ConversationHandler.END
 
     async def back(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        """One step back: times -> days -> doctor choice -> services."""
+        """One step back: times -> days -> earliest/other day -> services."""
         ud = context.user_data
         if "day" in ud:
             ud.pop("day", None); ud.pop("time", None)
@@ -559,37 +547,27 @@ class ClinicBot:
     async def tomorrow(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.day_report(update, context, 1)
 
-    def _parse_block_args(self, args: list[str]) -> tuple[date, str | None] | None:
-        if not args:
-            return None
-        try:
-            day = date.fromisoformat(args[0])
-        except ValueError:
-            return None
-        doctor = args[1] if len(args) > 1 else None
-        if doctor is not None and doctor not in self.doctors:
-            return None
-        return day, doctor
-
     async def block_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE, unblock: bool = False) -> None:
+        """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""
         lang = self.owner_lang
         if not self.is_owner(update):
             await update.message.reply_text(self.t(self.lang(update), "not_owner"))
             return
-        parsed = self._parse_block_args(context.args)
-        if not parsed:
-            await update.message.reply_text(self.t(lang, "block_usage", doctors=", ".join(self.doctors)))
+        try:
+            day = date.fromisoformat(context.args[0]) if context.args else None
+        except ValueError:
+            day = None
+        if day is None:
+            await update.message.reply_text(self.t(lang, "block_usage"))
             return
-        day, doctor = parsed
-        who = self.doc_name(doctor, lang) if doctor else self.t(lang, "whole_clinic")
         d = self.tr.date(lang, day)
         if unblock:
-            ok = self.db.remove_block(day, doctor)
-            await update.message.reply_text(self.t(lang, "unblock_done" if ok else "unblock_missing", date=d, who=who), parse_mode=ParseMode.HTML)
+            ok = self.db.remove_block(day)
+            await update.message.reply_text(self.t(lang, "unblock_done" if ok else "unblock_missing", date=d), parse_mode=ParseMode.HTML)
             return
-        ok = self.db.add_block(day, doctor, self.now())
+        ok = self.db.add_block(day, self.now())
         key = "block_done" if ok else "block_exists"
-        await update.message.reply_text(self.t(lang, key, date=d, who=who, count=self.db.count_on(day, doctor)), parse_mode=ParseMode.HTML)
+        await update.message.reply_text(self.t(lang, key, date=d, count=self.db.count_on(day)), parse_mode=ParseMode.HTML)
 
     async def unblock_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.block_cmd(update, context, unblock=True)
@@ -603,9 +581,7 @@ class ClinicBot:
         if not rows:
             await update.message.reply_text(self.t(lang, "blocks_none"))
             return
-        lines = [self.t(lang, "blocks_header")] + [
-            f"• {self.tr.date(lang, date.fromisoformat(r['day']))}: " + (self.doc_name(r["doctor_id"], lang) if r["doctor_id"] else self.t(lang, "whole_clinic"))
-            for r in rows]
+        lines = [self.t(lang, "blocks_header")] + [f"• {self.tr.date(lang, date.fromisoformat(r['day']))}" for r in rows]
         await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
 
     def stats_text(self, days: int) -> str:
@@ -645,7 +621,7 @@ class ClinicBot:
         for row, h in self.db.due_reminders(now, self.c["booking"].get("reminder_hours", [])):
             lang = row["lang"]
             f = self.appt_fields(lang, row)
-            args = dict(clinic=html.escape(self.c["name"]), date=f["date"], time=f["time"], service=f["service"])
+            args = dict(doctor=f["doctor"], date=f["date"], time=f["time"], service=f["service"])
             markup = None
             if confirm_h and h == confirm_h and not row["confirmed"]:
                 body = self.t(lang, "reminder_confirm", **args)
@@ -661,7 +637,7 @@ class ClinicBot:
             for row in self.db.due_feedback(now, fb.get("delay_hours", 2)):
                 lang = row["lang"]
                 stars = InlineKeyboardMarkup([[Btn("⭐" * n if n <= 3 else f"{n}⭐", callback_data=f"fb:{row['id']}:{n}") for n in range(1, 6)]])
-                await self._send(context, row["chat_id"], self.t(lang, "feedback_ask", clinic=html.escape(self.c["name"])), stars)
+                await self._send(context, row["chat_id"], self.t(lang, "feedback_ask", doctor=self.doctor_name(lang)), stars)
                 self.db.mark_feedback_sent(row["id"])
 
         recall = {s["id"]: s["recall_months"] for s in self.c["services"] if s.get("recall_months")}
@@ -695,7 +671,7 @@ class ClinicBot:
             states={
                 SERVICE: [cq(self.pick_service, pattern=r"^svc:"), cq(self.symptom_list, pattern=r"^symlist$"),
                           cq(self.symptom_pick, pattern=r"^sym:")],
-                DOCTOR: [cq(self.pick_doctor, pattern=r"^doc:"), cq(self.pick_earliest, pattern=r"^early:")],
+                WHEN: [cq(self.pick_earliest, pattern=r"^early:"), cq(self.pick_other_day, pattern=r"^other$")],
                 DAY: [cq(self.pick_day, pattern=r"^day:"), cq(self.join_waitlist, pattern=r"^wl$"), back],
                 TIME: [cq(self.pick_time, pattern=r"^time:"), back],
                 NAME: [MessageHandler(text_in, self.got_name), MessageHandler(not_text, self.text_only)],

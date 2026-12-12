@@ -9,8 +9,9 @@ import pytest
 from bot.config import ROOT, ConfigError, load_clinic, validate
 from bot.slots import bookable_days, candidate_starts, free_starts
 from bot.storage import Storage
+from helpers import general_clinic
 
-CLINIC = load_clinic()
+CLINIC = general_clinic()
 MONDAY = date(2030, 1, 7)   # a Monday
 SUNDAY = date(2030, 1, 13)
 
@@ -18,11 +19,13 @@ SUNDAY = date(2030, 1, 13)
 # ---------------- config ----------------
 def test_default_config_is_valid():
     validate(CLINIC)
+    validate(load_clinic())   # the bundled demo (orthodontist)
 
 
 @pytest.mark.parametrize("mutate, message", [
     (lambda c: c["hours"].update(mon=["18:00", "09:00"]), "opening time"),
-    (lambda c: c["doctors"][0]["services"].append("nope"), "unknown"),
+    (lambda c: c["doctor"]["name"].pop("tk"), "doctor.name"),
+    (lambda c: c["doctor"].update(practising_since=1700), "practising_since"),
     (lambda c: c["services"][0]["name"].pop("tk"), "missing translations"),
     (lambda c: c.update(timezone="Mars/Base"), "timezone"),
     (lambda c: c["services"].append(copy.deepcopy(c["services"][0])), "duplicate service"),
@@ -93,18 +96,17 @@ def test_bookable_days_window():
 
 
 # ---------------- storage ----------------
-def _book(db, start, minutes=30, doctor="leyla", user=1, now=datetime(2030, 1, 1, 8, 0)):
-    return db.book(user_id=user, chat_id=user, lang="en", service_id="checkup", doctor_id=doctor,
+def _book(db, start, minutes=30, user=1, now=datetime(2030, 1, 1, 8, 0)):
+    return db.book(user_id=user, chat_id=user, lang="en", service_id="checkup",
                    start=start, end=start + timedelta(minutes=minutes), name="Test", phone="+99361234567", now=now)
 
 
-def test_no_double_booking_same_doctor():
+def test_no_double_booking():
     db = Storage(":memory:")
     t = datetime(2030, 1, 7, 10, 0)
     assert _book(db, t) is not None
     assert _book(db, t, user=2) is None                          # exact clash
     assert _book(db, t + timedelta(minutes=15), user=2) is None  # partial overlap
-    assert _book(db, t, doctor="murat", user=2) is not None      # other doctor is fine
     assert _book(db, t + timedelta(minutes=30), user=2) is not None  # back-to-back is fine
 
 
@@ -114,7 +116,7 @@ def test_cancel_only_own_future_appointment():
     now = datetime(2030, 1, 6, 12, 0)
     assert db.cancel(appt, user_id=999, now=now) is None
     assert db.cancel(appt, user_id=1, now=now) is not None
-    assert db.busy("leyla", MONDAY) == []                        # slot is free again
+    assert db.busy(MONDAY) == []                        # slot is free again
     assert db.upcoming_for_user(1, now) == []
 
 

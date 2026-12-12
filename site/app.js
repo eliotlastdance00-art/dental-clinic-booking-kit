@@ -223,8 +223,8 @@
       function (c) { currency = c; store("currency", c); render(); });
     $("currencies").setAttribute("aria-label", T("currency_label"));
 
-    $("clinicName").textContent = clinic.name;
-    $("footName").textContent = clinic.name;
+    $("clinicName").textContent = pick(clinic.doctor && clinic.doctor.name) || clinic.name;
+    $("footName").textContent = pick(clinic.doctor && clinic.doctor.name) || clinic.name;
     $("year").textContent = new Date().getFullYear();
     $("demoBanner").hidden = !clinic.demo;
     $("tagline").textContent = pick(clinic.tagline);
@@ -248,17 +248,18 @@
     renderServices();
     renderEstimate();
 
-    var doctors = $("doctorsList");
+    // one doctor per site: a simple profile (the full design comes with the redesign)
+    var doctors = $("doctorsList"), d = clinic.doctor;
     doctors.textContent = "";
-    clinic.doctors.forEach(function (d) {
-      var c = el("article", "card");
-      c.appendChild(el("div", "avatar", d.initials || pick(d.name).slice(0, 2)));
-      var info = el("div");
-      info.appendChild(el("h3", null, pick(d.name)));
-      info.appendChild(el("p", null, pick(d.role)));
-      c.appendChild(info);
-      doctors.appendChild(c);
-    });
+    var c = el("article", "card");
+    var initials = pick(d.name).replace(/^(Dr\.?|Д-р|Doktor)\s+/i, "").split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2);
+    c.appendChild(el("div", "avatar", initials));
+    var info = el("div");
+    info.appendChild(el("h3", null, pick(d.name)));
+    info.appendChild(el("p", null, pick(d.title) + (d.practising_since ? " · " + T("experience").replace("{year}", d.practising_since) : "")));
+    if (d.bio) info.appendChild(el("p", null, pick(d.bio)));
+    c.appendChild(info);
+    doctors.appendChild(c);
 
     var table = $("hoursTable");
     table.textContent = "";
