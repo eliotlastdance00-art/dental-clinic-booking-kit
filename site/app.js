@@ -319,9 +319,10 @@
       chips.appendChild(b);
     });
     var current = list.filter(function (s) { return s.id === symptom; })[0];
-    $("symptomResult").hidden = !current;
+    $("symptomBody").hidden = !current;
     if (!current) return;
     $("symptomUrgent").hidden = !current.urgent;
+    document.querySelectorAll(".phoneBtnUrgent").forEach(function (a) { a.href = tel(); a.innerHTML = ICON.phone; a.appendChild(document.createTextNode(T("call_now") + " · " + clinic.phone)); });
     var box = $("symptomServices");
     box.textContent = "";
     current.services.forEach(function (id) { var s = serviceById(id); if (s) box.appendChild(serviceCard(s, false)); });
@@ -399,25 +400,38 @@
     var doctors = $("doctorsList");
     doctors.textContent = "";
     clinic.doctors.forEach(function (d) {
-      var c = el("article", "card");
+      var c = el("article", "card doctor");
       c.appendChild(el("div", "avatar", d.initials || pick(d.name).slice(0, 2)));
       var info = el("div");
       info.appendChild(el("h3", null, pick(d.name)));
       info.appendChild(el("p", null, pick(d.role)));
+      var tags = el("ul", "tags");
+      (d.services || []).forEach(function (id) { var sv = serviceById(id); if (sv) tags.appendChild(el("li", null, pick(sv.name))); });
+      info.appendChild(tags);
       c.appendChild(info);
       doctors.appendChild(c);
     });
 
-    var table = $("hoursTable");
-    table.textContent = "";
-    var todayIdx = (new Date().getDay() + 6) % 7;
+    var body = $("hoursBody"), now = clinicNow();
+    var todayIdx = (now.day.getDay() + 6) % 7, todayHol = closedDays(now.day.getFullYear(), now.day.getFullYear())[iso(now.day)];
+    body.textContent = "";
     DAYS.forEach(function (d, i) {
-      var h = clinic.hours[d];
-      var tr = el("tr", i === todayIdx ? "today" : null);
-      tr.appendChild(el("td", null, locale.weekdays_short[i]));
-      tr.appendChild(el("td", h ? null : "closed", h ? h[0] + " – " + h[1] : T("closed")));
-      table.appendChild(tr);
+      var h = clinic.hours[d], isToday = i === todayIdx;
+      var tr = el("tr", isToday ? "today" : null);
+      var th = el("th", null, locale.weekdays_short[i]);
+      th.scope = "row";
+      if (isToday) { th.appendChild(el("span", "today-tag", T("today_tag"))); tr.setAttribute("aria-current", "date"); }
+      tr.appendChild(th);
+      var txt = h ? h[0] + " – " + h[1] : T("closed");
+      if (isToday && todayHol) txt = T("closed") + " · " + (pick(todayHol.name) || T("holiday"));
+      tr.appendChild(el("td", h && !(isToday && todayHol) ? null : "closed", txt));
+      body.appendChild(tr);
     });
+    var br = (clinic.breaks || []).map(function (b) { return b[0] + "–" + b[1]; }).join(", ");
+    $("breakNote").hidden = !br;
+    $("breakNote").textContent = br ? T("break_note").replace("{t}", br) : "";
+    $("mapBtn").hidden = !clinic.map_url;
+    if (clinic.map_url) $("mapBtn").href = clinic.map_url;
 
     var faq = $("faqList");
     faq.textContent = "";

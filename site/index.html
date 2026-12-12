@@ -92,11 +92,19 @@
           <p class="lead" data-i18n="symptom_text"></p>
         </div>
         <div class="chips" id="symptomChips"></div>
-        <div class="suggest" id="symptomResult" hidden>
-          <p class="urgent" id="symptomUrgent" hidden><span data-i18n="symptom_urgent"></span> <a class="phoneLink" href="#"></a></p>
-          <h3 data-i18n="symptom_suggest"></h3>
-          <div class="cards" id="symptomServices"></div>
-          <p class="fine" data-i18n="symptom_disclaimer"></p>
+        <div class="suggest" id="symptomResult" aria-live="polite">
+          <div id="symptomBody" hidden>
+            <div class="urgent" id="symptomUrgent" role="alert" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+              <div>
+                <p data-i18n="symptom_urgent"></p>
+                <a class="btn btn-danger small phoneBtnUrgent" href="#"></a>
+              </div>
+            </div>
+            <h3 data-i18n="symptom_suggest"></h3>
+            <div class="cards services" id="symptomServices"></div>
+            <p class="fine" data-i18n="symptom_disclaimer"></p>
+          </div>
         </div>
       </div>
     </section>
@@ -129,7 +137,8 @@
       <div class="wrap two-col">
         <div>
           <h2 data-i18n="hours_title"></h2>
-          <table class="hours" id="hoursTable"></table>
+          <table class="hours" id="hoursTable"><caption class="sr-only" data-i18n="hours_title"></caption><tbody id="hoursBody"></tbody></table>
+          <p class="fine" id="breakNote"></p>
           <p class="fine" id="holidaysNote" data-i18n="holidays_note"></p>
           <div class="closures" id="closures" hidden>
             <h3 data-i18n="closures_title"></h3>
@@ -142,7 +151,10 @@
             <dt data-i18n="address_label"></dt><dd id="address"></dd>
             <dt data-i18n="phone_label"></dt><dd><a id="phone" class="phoneLink" href="#"></a></dd>
           </dl>
-          <a class="btn btn-primary bookMain" href="#"></a>
+          <div class="cta-row">
+            <a class="btn btn-primary bookMain" href="#"></a>
+            <a class="btn btn-secondary" id="mapBtn" href="#" target="_blank" rel="noopener" hidden data-i18n="open_map"></a>
+          </div>
         </div>
       </div>
     </section>

@@ -89,7 +89,11 @@
     "book_in_telegram": "Opens Telegram",
     "services_lead": "Clear prices before you come. Tick services to estimate the total.",
     "rates_note_generic": "Payment is in {base}. Other currencies are approximate.",
-    "paid_in": "paid in {base}"
+    "paid_in": "paid in {base}",
+    "today_tag": "Today",
+    "break_note": "Lunch break every day: {t}.",
+    "open_map": "Open map",
+    "call_now": "Call now"
   },
   "bot": {
     "choose_language": "Please choose your language:",

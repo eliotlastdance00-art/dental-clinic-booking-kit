@@ -8,6 +8,11 @@ English · Русский · Türkmençe
 
 **Live demo website:** https://eliotlastdance00-art.github.io/dental-clinic-booking-kit/
 
+<p>
+  <img src="docs/screenshots/desktop.png" alt="Website on desktop: open/closed status, booking button and clinic info card" width="68%">
+  <img src="docs/screenshots/mobile.png" alt="Website on a phone in Turkmen" width="27%">
+</p>
+
 ---
 
 ## What it does
@@ -16,11 +21,13 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 
 ### Website (`site/`)
 - One-page site: services and prices, doctors, opening hours, contact details and FAQ
-- **Language switcher** (EN / RU / TK) and **currency switcher** (TMT / USD / EUR), both remembered per visitor
-- **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show the clinic phone first. It is a booking helper, not a diagnosis.
-- **Price estimate:** add services to an estimate and see the total in the chosen currency
-- **Book** buttons open the Telegram bot with that service already selected (`?start=book_<service>`)
-- Works on phones, has a dark mode, and needs no build tools or framework. Hosted free on GitHub Pages.
+- **Live status:** "Open now · until 13:00", "Lunch break", "Closed today (holiday) · opens Mon at 09:00", calculated in the clinic's time zone
+- **One clear action:** *Book an appointment* opens the Telegram bot with the service already selected (`?start=book_<service>`). Without a bot it becomes *Call to book*, so there is never a dead button.
+- **Language menu** (English / Русский / Türkmençe) and **prices in TMT, USD or EUR**, both remembered per visitor. Converted prices also show the manat price.
+- **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show a red alert with a call button. It is a booking helper, not a diagnosis.
+- **Price estimate:** tick services and see the total
+- **Upcoming closures:** public holidays (including Oraza and Gurban Bayram) in the next 60 days
+- Mobile first: sticky Call / Book bar on phones, 44px touch targets, keyboard and screen-reader friendly, WCAG AA contrast. No build tools or framework. Hosted free on GitHub Pages.
 
 ### Telegram bot (`bot/`)
 **Smart booking**
