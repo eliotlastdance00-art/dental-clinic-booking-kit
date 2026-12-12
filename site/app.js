@@ -379,7 +379,7 @@
 
   function render() {
     document.documentElement.lang = lang;
-    document.title = clinic.name + (clinic.demo ? " · Demo" : "");
+    document.title = clinic.name + (pick(clinic.tagline) ? " · " + pick(clinic.tagline) : "");
     document.querySelectorAll("[data-i18n]").forEach(function (n) { n.textContent = T(n.getAttribute("data-i18n")); });
     var rh = (clinic.booking && clinic.booking.reminder_hours) || [];
     $("how").querySelector("[data-i18n=step3_text]").textContent =

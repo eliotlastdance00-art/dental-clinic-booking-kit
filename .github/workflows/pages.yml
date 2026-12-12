@@ -2,7 +2,7 @@ name: Deploy website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "config/**", "locales/**", "scripts/build_site.sh", ".github/workflows/pages.yml"]
+    paths: ["site/**", "config/**", "locales/**", "scripts/build_site.sh", "scripts/render_meta.py", "bot/config.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read

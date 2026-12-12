@@ -173,6 +173,12 @@ def validate(c: dict) -> None:
         if unknown or not sym.get("services"):
             raise ConfigError(f"symptom {sid}: services must list existing service ids (unknown: {unknown})")
 
+    for key in ["site_url", "map_url"]:
+        v = c.get(key)
+        if v and not (isinstance(v, str) and re.match(r"^https?://", v)):
+            raise ConfigError(f"{key} must start with http:// or https://")
+    if c.get("og_image") and not c.get("site_url"):
+        raise ConfigError("og_image needs site_url (link previews need an absolute image URL)")
     for key in ["tagline", "subtitle", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)

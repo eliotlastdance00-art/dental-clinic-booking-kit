@@ -28,6 +28,7 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 - **Price estimate:** tick services and see the total
 - **Book with a doctor:** each doctor card opens the bot with `?start=doc_<doctor>`; the patient sees only that doctor's services and times
 - **Upcoming closures:** public holidays (including Oraza and Gurban Bayram) in the next 60 days
+- **Search and link previews:** title, description, Open Graph image and schema.org `Dentist` data (address, phone, opening hours with lunch break, prices) are written into the HTML at build time, so Google and Telegram/WhatsApp previews see them without running JavaScript
 - Mobile first: sticky Call / Book bar on phones, 44px touch targets, keyboard and screen-reader friendly, WCAG AA contrast. No build tools or framework. Hosted free on GitHub Pages.
 
 ### Telegram bot (`bot/`)
@@ -68,6 +69,7 @@ Everything specific to a clinic lives in [`config/clinic.json`](config/clinic.js
 | `movable_holidays`, `holidays_dated` | Lunar-calendar holidays (Oraza and Gurban Bayram) and their exact dates, see below |
 | `holiday_sunday_transfer` | `true`: when a holiday falls on Sunday, the next working day is also closed (Turkmen Labour Code) |
 | `symptoms` | Symptom helper entries: label, suggested services, `urgent` flag |
+| `site_url`, `og_image` | Public address of the website and the link-preview image (used for SEO tags and Telegram/WhatsApp previews) |
 | `feedback` | Feedback request delay and your Google review link |
 | `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for clinic alerts |
 | `hours`, `breaks`, `timezone` | Opening hours per weekday (`null` = closed) and breaks |
