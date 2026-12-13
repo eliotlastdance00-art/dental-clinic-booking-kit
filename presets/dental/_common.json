@@ -1,0 +1,40 @@
+{
+  "faq": [
+    {
+      "q": {
+        "en": "Do I need to pay when booking?",
+        "ru": "Нужно ли платить при записи?",
+        "tk": "Ýazylanymda töleg etmelimi?"
+      },
+      "a": {
+        "en": "No. You pay at the visit, after the doctor confirms the treatment plan.",
+        "ru": "Нет. Оплата на приёме, после того как врач подтвердит план лечения.",
+        "tk": "Ýok. Töleg kabulda, lukman bejergi meýilnamasyny tassyklandan soň edilýär."
+      }
+    },
+    {
+      "q": {
+        "en": "Can I change or cancel my appointment?",
+        "ru": "Можно ли перенести или отменить запись?",
+        "tk": "Ýazylyşymy üýtgedip ýa-da ýatyryp bilerinmi?"
+      },
+      "a": {
+        "en": "Yes. Open “My appointments” in the Telegram bot and cancel in one tap, then pick a new time.",
+        "ru": "Да. Откройте «Мои записи» в Telegram-боте, отмените в одно касание и выберите новое время.",
+        "tk": "Hawa. Telegram botda «Meniň ýazylyşlarym» bölümini açyň, bir basyşda ýatyryň we täze wagt saýlaň."
+      }
+    },
+    {
+      "q": {
+        "en": "Will I get a reminder?",
+        "ru": "Будет ли напоминание?",
+        "tk": "Ýatlatma gelermi?"
+      },
+      "a": {
+        "en": "Yes. The bot reminds you the day before and a couple of hours before the visit.",
+        "ru": "Да. Бот напомнит за день и за пару часов до приёма.",
+        "tk": "Hawa. Bot kabuldan bir gün öň we iki-üç sagat öň ýatladýar."
+      }
+    }
+  ]
+}

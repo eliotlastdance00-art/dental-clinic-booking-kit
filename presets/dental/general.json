@@ -1,0 +1,253 @@
+{
+  "id": "general",
+  "theme": "clinical",
+  "title": {
+    "en": "Dentist",
+    "ru": "Стоматолог-терапевт",
+    "tk": "Diş lukmany (terapewt)"
+  },
+  "tagline": {
+    "en": "Healthy teeth without fear",
+    "ru": "Здоровые зубы без страха",
+    "tk": "Gorkusyz sagdyn dişler"
+  },
+  "subtitle": {
+    "en": "Check-ups, cleaning, fillings and root canal treatment. Book online in under a minute.",
+    "ru": "Осмотр, чистка, пломбы и лечение каналов. Запись онлайн меньше чем за минуту.",
+    "tk": "Barlag, arassalaýyş, plomba we kanal bejergisi. Bir minudyň içinde onlaýn ýazylyň."
+  },
+  "services": [
+    {
+      "id": "checkup",
+      "duration": 30,
+      "price": 70,
+      "name": {
+        "en": "Check-up and consultation",
+        "ru": "Осмотр и консультация",
+        "tk": "Barlag we maslahat"
+      },
+      "description": {
+        "en": "Full exam and a clear treatment plan.",
+        "ru": "Полный осмотр и понятный план лечения.",
+        "tk": "Doly barlag we düşnükli bejergi meýilnamasy."
+      },
+      "recall_months": 6
+    },
+    {
+      "id": "cleaning",
+      "duration": 60,
+      "price": 160,
+      "name": {
+        "en": "Professional cleaning",
+        "ru": "Профессиональная чистка",
+        "tk": "Hünärmen arassalaýşy"
+      },
+      "description": {
+        "en": "Plaque and tartar removal, polishing.",
+        "ru": "Удаление налёта и камня, полировка.",
+        "tk": "Diş daşyny we gatlagy aýyrmak, ýalpyldatmak."
+      },
+      "recall_months": 6
+    },
+    {
+      "id": "filling",
+      "duration": 60,
+      "price": 175,
+      "name": {
+        "en": "Filling",
+        "ru": "Пломба",
+        "tk": "Plomba goýmak"
+      },
+      "description": {
+        "en": "Tooth-coloured composite filling.",
+        "ru": "Композитная пломба в цвет зуба.",
+        "tk": "Diş reňkindäki kompozit plomba."
+      }
+    },
+    {
+      "id": "root_canal",
+      "duration": 90,
+      "price": 450,
+      "name": {
+        "en": "Root canal treatment",
+        "ru": "Лечение каналов",
+        "tk": "Kanal bejergisi"
+      },
+      "description": {
+        "en": "Treating the nerve to save the tooth.",
+        "ru": "Лечение нерва, чтобы сохранить зуб.",
+        "tk": "Dişi saklamak üçin nerw bejergisi."
+      }
+    },
+    {
+      "id": "whitening",
+      "duration": 90,
+      "price": 420,
+      "name": {
+        "en": "Teeth whitening",
+        "ru": "Отбеливание зубов",
+        "tk": "Diş agartmak"
+      },
+      "description": {
+        "en": "In-clinic whitening, visible in one visit.",
+        "ru": "Отбеливание в кабинете, результат за один визит.",
+        "tk": "Kabinetde agartmak, netije bir gelişde görünýär."
+      }
+    },
+    {
+      "id": "extraction",
+      "duration": 30,
+      "price": 140,
+      "name": {
+        "en": "Tooth extraction",
+        "ru": "Удаление зуба",
+        "tk": "Diş çekmek"
+      },
+      "description": {
+        "en": "Simple extraction under local anaesthetic.",
+        "ru": "Простое удаление под местной анестезией.",
+        "tk": "Ýerli agyrysyzlandyryş bilen ýönekeý diş çekmek."
+      }
+    }
+  ],
+  "symptoms": [
+    {
+      "id": "pain",
+      "urgent": false,
+      "label": {
+        "en": "Toothache",
+        "ru": "Болит зуб",
+        "tk": "Diş agyrýar"
+      },
+      "services": [
+        "checkup",
+        "filling",
+        "root_canal"
+      ]
+    },
+    {
+      "id": "swelling",
+      "urgent": true,
+      "label": {
+        "en": "Swelling or strong pain",
+        "ru": "Отёк или сильная боль",
+        "tk": "Çiş ýa-da güýçli agyry"
+      },
+      "services": [
+        "checkup",
+        "extraction"
+      ]
+    },
+    {
+      "id": "sensitive",
+      "urgent": false,
+      "label": {
+        "en": "Pain from cold or sweet",
+        "ru": "Реагирует на холодное или сладкое",
+        "tk": "Sowuga ýa-da süýjä agyrýar"
+      },
+      "services": [
+        "checkup",
+        "filling"
+      ]
+    },
+    {
+      "id": "gums",
+      "urgent": false,
+      "label": {
+        "en": "Bleeding gums",
+        "ru": "Кровоточат дёсны",
+        "tk": "Diş etim ganaýar"
+      },
+      "services": [
+        "cleaning",
+        "checkup"
+      ]
+    },
+    {
+      "id": "broken",
+      "urgent": false,
+      "label": {
+        "en": "Chipped or broken tooth",
+        "ru": "Скол или сломан зуб",
+        "tk": "Dişim döwüldi ýa-da gyryldy"
+      },
+      "services": [
+        "checkup",
+        "filling"
+      ]
+    },
+    {
+      "id": "whiter",
+      "urgent": false,
+      "label": {
+        "en": "I want whiter teeth",
+        "ru": "Хочу белее зубы",
+        "tk": "Dişlerimi agartmak isleýärin"
+      },
+      "services": [
+        "cleaning",
+        "whitening"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": {
+        "en": "Is treatment painful?",
+        "ru": "Больно ли лечить зубы?",
+        "tk": "Diş bejermek agyrylymy?"
+      },
+      "a": {
+        "en": "Treatment is done under local anaesthetic, so you should feel pressure, not pain.",
+        "ru": "Лечение проходит под местной анестезией: вы чувствуете давление, но не боль.",
+        "tk": "Bejergi ýerli agyrysyzlandyryş bilen edilýär: basyş duýulýar, agyry däl."
+      }
+    }
+  ],
+  "journey": {
+    "title": {
+      "en": "How treatment works",
+      "ru": "Как проходит лечение",
+      "tk": "Bejergi nähili geçýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Check-up and plan",
+          "ru": "Осмотр и план",
+          "tk": "Barlag we meýilnama"
+        },
+        "text": {
+          "en": "A full exam, and you know the price before anything starts.",
+          "ru": "Полный осмотр — цену вы знаете до начала лечения.",
+          "tk": "Doly barlag: bejergi başlamazdan öň bahasyny bilýärsiňiz."
+        }
+      },
+      {
+        "title": {
+          "en": "Gentle treatment",
+          "ru": "Бережное лечение",
+          "tk": "Ünsli bejergi"
+        },
+        "text": {
+          "en": "Under local anaesthetic, usually in one or two visits.",
+          "ru": "Под местной анестезией, обычно за один-два визита.",
+          "tk": "Ýerli agyrysyzlandyryş bilen, adatça bir-iki gelişde."
+        }
+      },
+      {
+        "title": {
+          "en": "Keep it healthy",
+          "ru": "Сохраняем результат",
+          "tk": "Netijäni saklamak"
+        },
+        "text": {
+          "en": "A cleaning and check-up every six months; the bot reminds you.",
+          "ru": "Чистка и осмотр раз в полгода — бот напомнит.",
+          "tk": "Her alty aýdan arassalaýyş we barlag, bot ýatladar."
+        }
+      }
+    ]
+  }
+}
