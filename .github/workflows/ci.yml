@@ -16,3 +16,21 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/js/*.test.mjs
+      - name: Build the website and check the size budget
+        run: |
+          ./scripts/build_site.sh
+          html=$(gzip -9c _site/index.html | wc -c)
+          js=$(cat $(find _site/js -name '*.js') | gzip -9 | wc -c)
+          echo "HTML $html bytes gz, JS $js bytes gz"
+          test "$html" -lt 40960 && test "$js" -lt 40960

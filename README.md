@@ -1,10 +1,12 @@
 # Dental Clinic Booking Kit
 
-**A multilingual website and Telegram booking bot for dental clinics, driven by one JSON file.**
+**A personal website and Telegram booking bot for one dentist, set up from a specialty preset.**
+
+One dentist = one site + one bot + their own patients. Pick a specialty (general dentist, orthodontist, implantologist, pediatric dentist, oral surgeon) and the services, symptom helper, FAQ and texts are filled in for you in three languages; change only what is different in your practice.
 
 English · Русский · Türkmençe
 
-> **Demo project** by BotForge Studio. "BrightSmile Dental", its doctors, address, phone and prices are fictional examples. Replace them with your own clinic's details.
+> **Demo project** by BotForge Studio. "Dr. Leyla Karayeva", her education, address, phone and prices are fictional examples. Replace them with your own details.
 
 **Live demo website:** https://eliotlastdance00-art.github.io/dental-clinic-booking-kit/
 
@@ -12,20 +14,36 @@ English · Русский · Türkmençe
 
 ## What it does
 
-Patients find the clinic online, tap **Book on Telegram**, and pick a free time in about 30 seconds. The clinic gets every booking in Telegram right away, and patients get reminders before their visit.
+Patients find the doctor online, tap **Book**, and pick a free time in about 30 seconds. The doctor gets every booking in Telegram right away, and patients get reminders before their visit.
 
 ### Website (`site/`)
-- One-page site: services and prices, doctors, opening hours, contact details and FAQ
-- **Language switcher** (EN / RU / TK) and **currency switcher** (TMT / USD / EUR), both remembered per visitor
-- **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show the clinic phone first. It is a booking helper, not a diagnosis.
-- **Price estimate:** add services to an estimate and see the total in the chosen currency
-- **Book** buttons open the Telegram bot with that service already selected (`?start=book_<service>`)
-- Works on phones, has a dark mode, and needs no build tools or framework. Hosted free on GitHub Pages.
+<p>
+  <img src="docs/screenshots/desktop.png" alt="Desktop: the doctor's page with the tooth chart" width="64%">
+  <img src="docs/screenshots/mobile-helper.png" alt="Phone: a tapped tooth opens the symptom helper" width="30%">
+</p>
+
+- **Tooth chart in the hero:** the patient taps the tooth that bothers them, picks what is wrong and gets the right visit. Urgent cases (swelling, a broken bracket) show a call button first. It is a booking helper, not a diagnosis.
+- **About the doctor:** photo or monogram, an optional introduction video that loads only after a tap, bio, years in practice, education timeline
+- **Services and prices** as expandable rows, prices in TMT, USD or EUR (the manat price stays visible), price estimate
+- **Live status** ("Open now, until 13:00", "Closed today (holiday). Opens Mon at 09:00") in the clinic's time zone, today highlighted, upcoming closures incl. Oraza and Gurban Bayram
+- **Book** opens the doctor's Telegram bot with the service selected; without a bot it calls the doctor
+- Three themes from the specialty (`clinical`, `calm`, `playful`), three languages, keyboard and screen-reader friendly, WCAG AA contrast
+
+**Built for slow mobile internet.** The page is rendered to HTML at build time with its CSS and data inlined, so text appears before any script runs and nothing waits on a second request. Budget, checked in CI: HTML ≤ 40 KB and JS ≤ 40 KB compressed (today about 16 KB and 15 KB), one self-hosted font of 16–34 KB per script, no third-party code, video only on tap.
+
+**Architecture** (clean architecture + atomic design, no framework):
+```
+site/js/domain/      pure rules: money, opening status and holidays, estimate     (no DOM, no texts)
+site/js/view-model.js turns config + language + state into what the page shows
+site/js/ui/          atoms → molecules → organisms → page: functions from data to escaped HTML
+site/js/app.js       the only module that touches the browser: events, storage, language loading
+site/css/            tokens → base → atoms → molecules → organisms (raw values only in tokens)
+scripts/prerender.mjs  renders the default language at build time
+```
 
 ### Telegram bot (`bot/`)
 **Smart booking**
-- **⚡ Earliest available:** one tap books the first free time across all suitable doctors
-- **Any doctor:** shows every free time and assigns the doctor with the lighter schedule that day
+- **⚡ Earliest available:** after choosing a service, one tap takes the first free time; or choose another day
 - **Symptom helper** inside the bot, with a call-back button for urgent cases
 - **Real availability:** only free slots are shown, using opening hours, breaks, public holidays, blocked days, service length and a minimum notice period
 - **No double booking:** an atomic database check stops two patients from taking the same time
@@ -33,13 +51,13 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 **Fewer no-shows, more returning patients**
 - **Reminders** 24 h and 2 h before the visit. The 24 h reminder asks **"Will you come?"** with *I'll come / Cancel* buttons.
 - **Waiting list:** when a day is full, patients can ask to be notified. When someone cancels, everyone waiting for that day gets a message and the first to book gets the slot.
-- **Feedback after the visit** (1–5 stars). High ratings are invited to leave a Google review. Low ratings go privately to the clinic.
+- **Feedback after the visit** (1–5 stars). High ratings are invited to leave a Google review. Low ratings go privately to the doctor.
 - **Recall:** e.g. 6 months after a check-up or cleaning, the patient is invited to book again (skipped if they already came back)
 
-**For the clinic**
+**For the doctor**
 - Instant alerts for new and cancelled bookings, urgent call-back requests and low ratings
 - `/today`, `/tomorrow`: schedule with attendance status (✅ confirmed / ❔ not yet)
-- `/block 2030-01-15 [doctor_id]`, `/unblock …`, `/blocks`: close a day for the whole clinic or one doctor
+- `/block 2030-01-15`, `/unblock …`, `/blocks`: close a day (vacation, conference, sick day)
 - `/stats [days]`: bookings, cancellation rate, confirmations, revenue, top services, busiest day, average rating
 - `/export`: all appointments as a CSV file that opens in Excel
 - A morning summary of the day's appointments
@@ -50,26 +68,28 @@ Patients find the clinic online, tap **Book on Telegram**, and pick a free time 
 
 ## One config for everything
 
-Everything specific to a clinic lives in [`config/clinic.json`](config/clinic.json):
+Everything specific to a doctor lives in [`config/clinic.json`](config/clinic.json). The `specialty` preset in [`presets/dental/`](presets/dental) brings default services (with durations and starting prices), symptoms, FAQ, tagline and theme; any of these set in the config replaces the preset.
 
 | Section | What you set |
 |---|---|
-| `name`, `phone`, `address`, `tagline` | Clinic details (translated per language) |
+| `plan`, `features` | `standard`, `pro` or `ultra`, plus optional per-feature switches (see Plans) |
+| `specialty` | `general`, `orthodontist`, `implantologist`, `pediatric` or `surgeon` (`profession` is `dental` by default; the folder layout leaves room for other professions) |
+| `doctor` | Name, optional title (defaults to the specialty), `practising_since`, `bio`, `education`, `photo`, `video` |
+| `phone`, `address`, `tagline`, `subtitle` | Contact details and headline (translated per language; tagline/subtitle come from the preset if not set) |
 | `currency` | Base currency for prices (e.g. `TMT`), extra display currencies and their rates |
 | `holidays` | Yearly closed dates: `{"date": "MM-DD", "name": {...}}` (Turkmenistan public holidays by default) |
 | `movable_holidays`, `holidays_dated` | Lunar-calendar holidays (Oraza and Gurban Bayram) and their exact dates, see below |
 | `holiday_sunday_transfer` | `true`: when a holiday falls on Sunday, the next working day is also closed (Turkmen Labour Code) |
 | `symptoms` | Symptom helper entries: label, suggested services, `urgent` flag |
 | `feedback` | Feedback request delay and your Google review link |
-| `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for clinic alerts |
+| `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for the doctor's alerts |
 | `hours`, `breaks`, `timezone` | Opening hours per weekday (`null` = closed) and breaks |
 | `booking` | Slot size, days ahead, minimum notice, reminder times, attendance reminder, waiting list, morning summary time |
-| `services` | Id, duration (minutes), price, name, description, optional `recall_months` |
-| `doctors` | Name, role, and which services each doctor provides |
-| `faq` | Questions and answers |
+| `services` | Optional: your own list (id, duration in minutes, price, name, description, `recall_months`); otherwise the preset's |
+| `faq` | Optional: your own questions and answers; otherwise the preset's plus common booking questions |
 | `telegram_bot_username` | Your bot's username, used by the website buttons |
 
-The bot checks the config at start-up and gives a clear error if something is missing, for example a translation or a doctor who points to a service that does not exist.
+The bot checks the config at start-up and gives a clear error if something is missing, for example a missing translation, an unknown specialty or a symptom that points to a service that does not exist.
 
 Interface texts live in `locales/en.json`, `locales/ru.json` and `locales/tk.json`. To add a language, add a locale file and add the language code and translations to `clinic.json`.
 
@@ -84,7 +104,7 @@ cp .env.example .env                 # add TELEGRAM_BOT_TOKEN and OWNER_CHAT_ID
 python -m bot
 ```
 - `TELEGRAM_BOT_TOKEN`: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
-- `OWNER_CHAT_ID`: the clinic's Telegram chat id, from [@userinfobot](https://t.me/userinfobot)
+- `OWNER_CHAT_ID`: the doctor's Telegram chat id, from [@userinfobot](https://t.me/userinfobot)
 
 Bookings are stored in SQLite (`data/clinic.db`).
 
@@ -102,20 +122,49 @@ Push to `main`. The **Deploy website** workflow builds `_site/` and publishes it
 pip install -r requirements-dev.txt
 pytest
 ```
-The tests cover config validation, matching keys and placeholders in all three languages, currency conversion, slot calculation (hours, breaks, holidays, notice, overlaps), earliest slot and any-doctor assignment, double-booking protection, waiting list, attendance confirmation, feedback and recall timing, statistics, CSV export, and the background job that sends reminders, feedback requests and recall messages.
+The tests cover config validation, matching keys and placeholders in all three languages, currency conversion, slot calculation (hours, breaks, holidays, notice, overlaps), earliest free time, all five specialty presets in three languages, the booking flow without a doctor step, databases from the earlier multi-doctor version, double-booking protection, waiting list, attendance confirmation, feedback and recall timing, statistics, CSV export, and the background job that sends reminders, feedback requests and recall messages.
 
 ## Project layout
 ```
-config/clinic.json     clinic data shared by the website and the bot
+config/clinic.json     the doctor's settings, shared by the website and the bot
 locales/*.json         interface texts (site + bot) for EN / RU / TK
-bot/app.py             Telegram handlers and background jobs (python-telegram-bot 22)
-bot/slots.py           availability, earliest slot, any-doctor assignment (pure functions)
-bot/storage.py         SQLite: appointments, waiting list, blocked days, ratings
+bot/core/engine.py     the booking assistant, independent of any messenger (conversation state in SQLite)
+bot/channels/          channel adapters: telegram.py (python-telegram-bot 22); website chat and WhatsApp come next
+bot/slots.py           availability and earliest free time (pure functions)
+presets/dental/        specialty presets: services, symptoms, FAQ, texts, theme
+bot/storage.py         SQLite: patients (channel:id), conversations, appointments, waiting list, closed days, ratings
 bot/stats.py, money.py statistics, CSV export, currency formatting
-site/                  static website (HTML, CSS, vanilla JS)
-scripts/build_site.sh  copies site + config + locales into _site/
-tests/                 pytest suite
+site/                  static website (see Architecture above)
+scripts/build_site.sh  resolves the config, copies the site and pre-renders it into _site/ (needs Python 3 and Node 18+)
+tests/                 pytest suite; tests/js: node --test for the website
 ```
+
+## Plans
+
+Each installation has a `plan` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"whatsapp": false}`.
+
+| | Standard | Pro | Ultra |
+|---|---|---|---|
+| Website, 3 languages, Telegram booking, reminders, symptom helper, price estimate | ✅ | ✅ | ✅ |
+| Website chat, WhatsApp, waiting list, feedback, stats and export, video, themes, SEO | | ✅ | ✅ |
+| AI assistant, group chats, recall campaigns, marketing tools, Instagram, custom domain, analytics | | | ✅ |
+
+Features marked for later steps (website chat, WhatsApp, AI assistant, marketing ...) are switched by the plan already, so an installation does not need to change when they arrive.
+
+## Health check and monitoring
+
+- `python -m bot health` prints the installation's state and exits with 1 when something is wrong.
+- With `HEALTH_PORT` set, the bot also serves it at `GET /health` (HTTP 200 when ok, 503 otherwise).
+- With `MONITOR_URL` set, the bot posts the same report every few minutes (`HEARTBEAT_MINUTES`, default 5) to a central panel, so a provider can watch all installations.
+
+The report contains:
+- status and the list of problems;
+- version, plan, enabled features and instance id;
+- database check;
+- time since the reminder job last ran;
+- overdue reminders;
+- bookings today;
+- recent errors.
 
 ## Oraza and Gurban Bayram dates
 
@@ -137,4 +186,4 @@ It uses the Umm al-Qura calendar, which matched every official Turkmen decree we
 ## License
 MIT. See [LICENSE](LICENSE).
 
-Built by **BotForge Studio**. Need this for your clinic? Get in touch on Fiverr.
+Built by **BotForge Studio**. Need this for your practice? Get in touch on Fiverr.

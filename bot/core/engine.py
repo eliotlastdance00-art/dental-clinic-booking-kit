@@ -1,0 +1,663 @@
+"""The booking assistant, independent of any messenger.
+
+Channel adapters turn what a patient does into an `Incoming` and send back the `Reply` objects of the returned `Turn`.
+Conversation state lives in the database (per patient), so the same flow works on Telegram, the website chat or
+WhatsApp, and survives restarts.
+
+Patients: language, booking (earliest free time, symptom helper), services, hours, my appointments, waiting list,
+attendance confirmation, feedback, urgent call-back.
+Doctor (owner chats): alerts, /today /tomorrow, /block /unblock /blocks, /stats, /export, morning summary.
+Background: reminders, feedback requests, recall messages (`tick`)."""
+from __future__ import annotations
+
+import html
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from .. import stats as stats_mod
+from ..config import DAYS, text
+from ..i18n import Translator
+from ..money import fmt, price_text
+from ..slots import bookable_days, earliest_slot, free_times
+from ..storage import FMT, Storage
+from .messages import Button, Incoming, Outbound, Reply, Turn
+from .plans import enabled
+
+log = logging.getLogger("dental-bot")
+
+
+@dataclass
+class _Ctx:
+    inc: Incoming
+    lang: str
+    state: dict
+    turn: Turn = field(default_factory=Turn)
+
+    @property
+    def key(self) -> str:
+        return self.inc.user_key
+
+    def say(self, body: str, buttons=None, **kw) -> None:
+        self.turn.replies.append(Reply(body, buttons or [], **kw))
+
+
+def _rows(buttons: list[Button], per_row: int) -> list[list[Button]]:
+    return [buttons[i:i + per_row] for i in range(0, len(buttons), per_row)]
+
+
+class Engine:
+    def __init__(self, clinic: dict, storage: Storage, owners: list[tuple[str, str]] | None = None):
+        self.c = clinic
+        self.db = storage
+        self.owners = [(ch, str(chat)) for ch, chat in (owners or [])]
+        self.tr = Translator(clinic["languages"], clinic["default_language"])
+        self.tz = ZoneInfo(clinic["timezone"])
+        self.services = {s["id"]: s for s in clinic["services"]}
+        self.symptoms = {s["id"]: s for s in clinic.get("symptoms", [])}
+        self.owner_lang = clinic.get("owner_language", clinic["default_language"])
+        self.last_tick_at: datetime | None = None   # read by the health check
+
+    # ================= helpers =================
+    def now(self) -> datetime:
+        return datetime.now(self.tz).replace(tzinfo=None, second=0, microsecond=0)
+
+    def t(self, lang: str, key: str, **kw) -> str:
+        return self.tr.t(lang, key, **kw)
+
+    def price(self, lang: str, svc: dict, approx: bool = False) -> str:
+        if svc["price"] == 0:
+            return self.t(lang, "price_free")
+        return price_text(svc["price"], self.c["currency"], approx=approx)
+
+    def svc_name(self, sid: str, lang: str) -> str:
+        return html.escape(text(self.services[sid]["name"], lang)) if sid in self.services else sid
+
+    def doctor_name(self, lang: str) -> str:
+        return html.escape(text(self.c["doctor"]["name"], lang))
+
+    def doctor_title(self, lang: str) -> str:
+        return html.escape(text(self.c["doctor"]["title"], lang))
+
+    def has(self, feature: str) -> bool:
+        return enabled(self.c, feature)
+
+    def is_owner(self, inc: Incoming) -> bool:
+        return (inc.channel, inc.chat) in self.owners
+
+    def menu_buttons(self, lang: str) -> list[list[Button]]:
+        t = lambda k: self.t(lang, k)  # noqa: E731
+        return [[Button(t("menu_book"), "book")],
+                [Button(t("menu_services"), "services"), Button(t("menu_hours"), "hours")],
+                [Button(t("menu_my"), "my")],
+                [Button(t("menu_emergency"), "emergency"), Button(t("menu_language"), "lang")]]
+
+    def back_to_menu(self, lang: str) -> list[list[Button]]:
+        return [[Button(self.t(lang, "main_menu"), "menu")]]
+
+    def welcome_text(self, lang: str) -> str:
+        s = self.t(lang, "welcome", doctor=self.doctor_name(lang), title=self.doctor_title(lang))
+        if self.c.get("demo"):
+            s += "\n\n" + self.t(lang, "demo_note")
+        return s
+
+    def appt_fields(self, lang: str, row) -> dict:
+        start = datetime.strptime(row["start"], FMT)
+        return dict(service=self.svc_name(row["service_id"], lang), doctor=self.doctor_name(lang),
+                    date=self.tr.date(lang, start.date()), time=start.strftime("%H:%M"),
+                    name=html.escape(row["name"]), phone=html.escape(row["phone"]))
+
+    @staticmethod
+    def clean_phone(raw: str) -> str | None:
+        s = raw.strip()
+        digits = re.sub(r"\D", "", s)
+        if not 7 <= len(digits) <= 15 or re.search(r"[^\d+\-\s().]", s):
+            return None
+        return ("+" if s.startswith("+") else "") + digits
+
+    def free_list(self, service_id: str, day: date) -> list[datetime]:
+        return free_times(self.c, day, service_id, self.db.busy, self.db.is_blocked, self.now())
+
+    def to_owners(self, ctx: _Ctx | None, key: str, **kw) -> list[Outbound]:
+        out = [Outbound(ch, chat, Reply(self.t(self.owner_lang, key, **kw))) for ch, chat in self.owners]
+        if ctx is not None:
+            ctx.turn.pushes.extend(out)
+        return out
+
+    # ================= entry point =================
+    def handle(self, inc: Incoming) -> Turn:
+        lang = self.db.get_lang(inc.user_key) or self.tr.pick(inc.lang_hint)
+        ctx = _Ctx(inc, lang, self.db.get_session(inc.user_key))
+        try:
+            if inc.action:
+                self._on_action(ctx, inc.action)
+            elif inc.phone:
+                self._on_phone(ctx, inc.phone)
+            elif inc.text is not None:
+                self._on_text(ctx, inc.text.strip())
+        finally:
+            self.db.save_session(inc.user_key, ctx.state, self.now())
+        return ctx.turn
+
+    def _on_text(self, ctx: _Ctx, s: str) -> None:
+        if s.startswith("/"):
+            cmd, _, arg = s.partition(" ")
+            cmd = cmd.split("@")[0].lower()   # "/today@MyBot" in groups
+            self._on_command(ctx, cmd, arg.strip())
+            return
+        step = ctx.state.get("step")
+        if step == "name":
+            self.got_name(ctx, s)
+        elif step in ("phone", "callme_phone"):
+            self._on_phone(ctx, s)
+        else:
+            ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
+
+    def _on_phone(self, ctx: _Ctx, raw: str) -> None:
+        step = ctx.state.get("step")
+        if step == "phone":
+            self.got_phone(ctx, raw)
+        elif step == "callme_phone":
+            self.callme_phone(ctx, raw)
+        else:
+            ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
+
+    def _on_command(self, ctx: _Ctx, cmd: str, arg: str) -> None:
+        owner_cmds = {"/today": lambda: self.day_report(ctx, 0), "/tomorrow": lambda: self.day_report(ctx, 1),
+                      "/block": lambda: self.block_cmd(ctx, arg, unblock=False),
+                      "/unblock": lambda: self.block_cmd(ctx, arg, unblock=True),
+                      "/blocks": lambda: self.blocks_cmd(ctx), "/stats": lambda: self.stats_cmd(ctx, arg),
+                      "/export": lambda: self.export_cmd(ctx)}
+        plan_gated = {"/stats": "stats", "/export": "export"}
+        if cmd in owner_cmds:
+            if not self.is_owner(ctx.inc):
+                ctx.say(self.t(ctx.lang, "not_owner"))
+                return
+            if cmd in plan_gated and not self.has(plan_gated[cmd]):
+                ctx.say(self.t(self.owner_lang, "not_in_plan"))
+                return
+            owner_cmds[cmd]()
+        elif cmd == "/start" and arg.startswith("book"):
+            preset = arg[5:] if arg.startswith("book_") else None
+            self.book_start(ctx, preset)
+        elif cmd == "/start":
+            self.start(ctx)
+        elif cmd == "/book":
+            self.book_start(ctx)
+        elif cmd == "/cancel":
+            self.abort(ctx)
+        elif cmd == "/language":
+            self.ask_language(ctx)
+        else:
+            ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
+
+    def _on_action(self, ctx: _Ctx, a: str) -> None:
+        head, _, rest = a.partition(":")
+        simple = {"menu": self.menu, "lang": self.ask_language, "services": self.services_info, "hours": self.hours_info,
+                  "my": self.my_appointments, "emergency": self.emergency, "book": self.book_start, "symlist": self.symptom_list,
+                  "other": self.pick_other_day, "back": self.back, "wl": self.join_waitlist, "confirm": self.confirm,
+                  "abort": self.abort, "callme": self.callme_start}
+        with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
+                    "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
+                    "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book}
+        if rest and head in with_arg:
+            with_arg[head](ctx, rest)
+        elif not rest and head in simple:
+            simple[head](ctx)
+        else:
+            self.menu(ctx)
+
+    # ================= start / menu / language =================
+    def start(self, ctx: _Ctx) -> None:
+        ctx.state.clear()
+        if self.db.get_lang(ctx.key) is None:
+            self.ask_language(ctx)
+        else:
+            ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+
+    def ask_language(self, ctx: _Ctx) -> None:
+        rows = [[Button(self.tr.language_name(code), f"lang:{code}")] for code in self.c["languages"]]
+        ctx.say(self.t(ctx.lang, "choose_language"), rows)
+
+    def set_language(self, ctx: _Ctx, code: str) -> None:
+        if code in self.c["languages"]:
+            self.db.set_lang(ctx.key, code)
+            ctx.lang = code
+        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+
+    def menu(self, ctx: _Ctx) -> None:
+        ctx.state.clear()
+        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+
+    # ================= information =================
+    def services_info(self, ctx: _Ctx) -> None:
+        lang = ctx.lang
+        lines = [self.t(lang, "services_header"), ""]
+        for s in self.c["services"]:
+            lines.append(self.t(lang, "service_line", name=html.escape(text(s["name"], lang)), price=self.price(lang, s, approx=True),
+                                duration=s["duration"], description=html.escape(text(s["description"], lang))))
+        ctx.say("\n".join(lines), [[Button(self.t(lang, "menu_book"), "book")], [Button(self.t(lang, "main_menu"), "menu")]])
+
+    def hours_info(self, ctx: _Ctx) -> None:
+        lang = ctx.lang
+        lines = [self.t(lang, "hours_header")]
+        for i, d in enumerate(DAYS):
+            h = self.c["hours"][d]
+            lines.append(f"{self.tr.weekday(lang, i)}: " + (f"{h[0]}–{h[1]}" if h else self.t(lang, "closed")))
+        lines += ["", self.t(lang, "contact", address=html.escape(text(self.c.get("address", ""), lang)),
+                             phone=html.escape(self.c.get("phone", "")))]
+        ctx.say("\n".join(lines), self.back_to_menu(lang))
+
+    # ================= my appointments =================
+    def my_appointments(self, ctx: _Ctx) -> None:
+        lang = ctx.lang
+        rows = self.db.upcoming_for_user(ctx.key, self.now())
+        if not rows:
+            ctx.say(self.t(lang, "my_none"), self.back_to_menu(lang))
+            return
+        lines, buttons = [self.t(lang, "my_header")], []
+        for r in rows:
+            f = self.appt_fields(lang, r)
+            lines.append(self.t(lang, "my_item", **f) + (" ✅" if r["confirmed"] else ""))
+            buttons.append([Button(self.t(lang, "cancel_appt", date=f["date"], time=f["time"]), f"cxl:{r['id']}")])
+        buttons.append([Button(self.t(lang, "main_menu"), "menu")])
+        ctx.say("\n".join(lines), buttons)
+
+    def cancel_appointment(self, ctx: _Ctx, appt_id: str) -> None:
+        row = self.db.cancel(int(appt_id), ctx.key, self.now()) if appt_id.isdigit() else None
+        if not row:
+            self.my_appointments(ctx)
+            return
+        f = self.appt_fields(ctx.lang, row)
+        ctx.say(self.t(ctx.lang, "appt_cancelled", date=f["date"], time=f["time"]), self.back_to_menu(ctx.lang))
+        self.to_owners(ctx, "owner_cancelled", **self.appt_fields(self.owner_lang, row))
+        ctx.turn.pushes.extend(self.offer_freed_slot(row))
+
+    def confirm_attendance(self, ctx: _Ctx, appt_id: str) -> None:
+        row = self.db.confirm_attendance(int(appt_id), ctx.key, self.now()) if appt_id.isdigit() else None
+        if not row:
+            self.my_appointments(ctx)
+            return
+        f = self.appt_fields(ctx.lang, row)
+        ctx.say(self.t(ctx.lang, "attendance_thanks", date=f["date"], time=f["time"]), self.back_to_menu(ctx.lang))
+
+    # ================= waiting list =================
+    def offer_freed_slot(self, row) -> list[Outbound]:
+        """A booking was cancelled: tell everyone waiting for that day (first to book wins)."""
+        day = datetime.strptime(row["start"], FMT).date()
+        out = []
+        for wl in self.db.waiting_for(day):
+            if not self.free_list(wl["service_id"], day):
+                continue
+            lang = wl["lang"]
+            out.append(Outbound(wl["channel"], wl["chat_key"], Reply(
+                self.t(lang, "waitlist_offer", date=self.tr.date(lang, day), service=self.svc_name(wl["service_id"], lang)),
+                [[Button(self.t(lang, "waitlist_book"), f"wlb:{wl['id']}")]])))
+            self.db.mark_waitlist_notified(wl["id"])
+        return out
+
+    def join_waitlist(self, ctx: _Ctx) -> None:
+        st = ctx.state
+        if "service" not in st or "day" not in st or not self.has("waitlist"):
+            self.book_start(ctx)
+            return
+        day = date.fromisoformat(st["day"])
+        added = self.db.add_waitlist(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=ctx.lang,
+                                     service_id=st["service"], day=day, now=self.now())
+        ctx.say(self.t(ctx.lang, "waitlist_added" if added else "waitlist_exists", date=self.tr.date(ctx.lang, day)),
+                self.back_to_menu(ctx.lang))
+        ctx.state.clear()
+
+    def waitlist_book(self, ctx: _Ctx, wl_id: str) -> None:
+        wl = self.db.get_waitlist(int(wl_id)) if wl_id.isdigit() else None
+        if not wl or wl["user_key"] != ctx.key or wl["service_id"] not in self.services:
+            self.book_start(ctx)
+            return
+        ctx.state.clear()
+        ctx.state.update(step="time", service=wl["service_id"], day=wl["day"])
+        self.ask_time(ctx, date.fromisoformat(wl["day"]))
+
+    # ================= booking =================
+    def book_start(self, ctx: _Ctx, preset: str | None = None) -> None:
+        ctx.state.clear()
+        if self.db.get_lang(ctx.key) is None:
+            self.db.set_lang(ctx.key, ctx.lang)
+        if preset in self.services:
+            self.choose_service(ctx, preset)
+            return
+        lang = ctx.lang
+        rows = [[Button(f"{text(s['name'], lang)} · {self.price(lang, s)}", f"svc:{s['id']}")] for s in self.c["services"]]
+        if self.symptoms and self.has("symptom_helper"):
+            rows.append([Button(self.t(lang, "not_sure"), "symlist")])
+        rows.append([Button(self.t(lang, "main_menu"), "menu")])
+        ctx.state["step"] = "service"
+        ctx.say(self.t(lang, "choose_service"), rows)
+
+    def symptom_list(self, ctx: _Ctx) -> None:
+        if not self.has("symptom_helper"):
+            self.book_start(ctx)
+            return
+        rows = [[Button(text(s["label"], ctx.lang), f"sym:{s['id']}")] for s in self.symptoms.values()]
+        rows.append([Button(self.t(ctx.lang, "back"), "book")])
+        ctx.state["step"] = "service"
+        ctx.say(self.t(ctx.lang, "choose_symptom"), rows)
+
+    def symptom_pick(self, ctx: _Ctx, sym_id: str) -> None:
+        lang = ctx.lang
+        sym = self.symptoms.get(sym_id)
+        if not sym:
+            self.symptom_list(ctx)
+            return
+        lines = [self.t(lang, "suggested", symptom=html.escape(text(sym["label"], lang)))]
+        if sym.get("urgent"):
+            lines += ["", self.t(lang, "urgent_hint", phone=html.escape(self.c.get("phone", "")))]
+        lines += ["", self.t(lang, "symptom_disclaimer")]
+        rows = [[Button(f"{text(self.services[s]['name'], lang)} · {self.price(lang, self.services[s])}", f"svc:{s}")]
+                for s in sym["services"] if s in self.services]
+        if sym.get("urgent"):
+            rows.append([Button(self.t(lang, "call_me"), "callme")])
+        rows.append([Button(self.t(lang, "back"), "symlist")])
+        ctx.say("\n".join(lines), rows)
+
+    def pick_service(self, ctx: _Ctx, sid: str) -> None:
+        if sid not in self.services:
+            self.book_start(ctx)
+            return
+        self.choose_service(ctx, sid)
+
+    def choose_service(self, ctx: _Ctx, sid: str) -> None:
+        """When step: one tap for the earliest free time, or pick another day."""
+        lang = ctx.lang
+        ctx.state.clear()
+        ctx.state.update(step="when", service=sid)
+        rows = []
+        early = earliest_slot(self.c, sid, self.db.busy, self.db.is_blocked, self.now())
+        if early:
+            rows.append([Button(self.t(lang, "earliest_btn", date=self.tr.date(lang, early.date()), time=early.strftime("%H:%M")),
+                                f"early:{early.strftime(FMT)}")])
+        rows.append([Button(self.t(lang, "other_day"), "other")])
+        rows.append([Button(self.t(lang, "back"), "book")])
+        body = self.t(lang, "when_title", service=self.svc_name(sid, lang)) if early else self.t(lang, "no_free_soon")
+        ctx.say(body, rows)
+
+    def pick_earliest(self, ctx: _Ctx, stamp: str) -> None:
+        try:
+            start = datetime.strptime(stamp, FMT)
+        except ValueError:
+            self.book_start(ctx)
+            return
+        if "service" not in ctx.state:
+            self.book_start(ctx)
+            return
+        ctx.state.update(day=start.date().isoformat(), time=start.strftime("%H:%M"))
+        self.ask_name(ctx)
+
+    def pick_other_day(self, ctx: _Ctx) -> None:
+        if "service" not in ctx.state:
+            self.book_start(ctx)
+            return
+        self.ask_day(ctx)
+
+    def ask_day(self, ctx: _Ctx, note: str | None = None, waitlist: bool = False) -> None:
+        lang = ctx.lang
+        days = [d for d in bookable_days(self.c, self.now().date()) if not self.db.is_blocked(d)]
+        rows = _rows([Button(self.tr.date(lang, d), f"day:{d.isoformat()}") for d in days], 3)
+        if waitlist and self.c["booking"].get("waitlist", True) and self.has("waitlist"):
+            rows.insert(0, [Button(self.t(lang, "waitlist_btn"), "wl")])
+        rows.append([Button(self.t(lang, "back"), "back")])
+        ctx.state["step"] = "day"
+        ctx.say((note + "\n\n" if note else "") + self.t(lang, "choose_date"), rows)
+
+    def pick_day(self, ctx: _Ctx, iso: str) -> None:
+        if "service" not in ctx.state:
+            self.book_start(ctx)
+            return
+        try:
+            day = date.fromisoformat(iso)
+        except ValueError:
+            self.ask_day(ctx)
+            return
+        ctx.state["day"] = day.isoformat()
+        self.ask_time(ctx, day)
+
+    def ask_time(self, ctx: _Ctx, day: date, note: str | None = None) -> None:
+        lang = ctx.lang
+        free = self.free_list(ctx.state["service"], day)
+        if not free:
+            self.ask_day(ctx, note=self.t(lang, "no_slots"), waitlist=True)
+            return
+        rows = _rows([Button(s.strftime("%H:%M"), f"time:{s.strftime('%H:%M')}") for s in free], 4)
+        rows.append([Button(self.t(lang, "back"), "back")])
+        ctx.state["step"] = "time"
+        ctx.say((note + "\n\n" if note else "") + self.t(lang, "choose_time", date=self.tr.date(lang, day)), rows)
+
+    def pick_time(self, ctx: _Ctx, hm: str) -> None:
+        if not re.match(r"^\d\d:\d\d$", hm) or "day" not in ctx.state or "service" not in ctx.state:
+            self.book_start(ctx)
+            return
+        ctx.state["time"] = hm
+        self.ask_name(ctx)
+
+    def ask_name(self, ctx: _Ctx) -> None:
+        ctx.state["step"] = "name"
+        ctx.say(self.t(ctx.lang, "enter_name"))
+
+    def got_name(self, ctx: _Ctx, raw: str) -> None:
+        name = " ".join(raw.split())[:60]
+        if len(name) < 2:
+            ctx.say(self.t(ctx.lang, "enter_name"))
+            return
+        ctx.state.update(name=name, step="phone")
+        ctx.say(self.t(ctx.lang, "enter_phone"), ask_phone=True)
+
+    def got_phone(self, ctx: _Ctx, raw: str) -> None:
+        phone = self.clean_phone(raw or "")
+        if not phone:
+            ctx.say(self.t(ctx.lang, "invalid_phone"), ask_phone=True)
+            return
+        ctx.state["phone"] = phone
+        ctx.turn.close_keyboard = True
+        self.show_summary(ctx)
+
+    def resolve_slot(self, st: dict) -> tuple[datetime, bool]:
+        """Start time of the chosen slot, and whether it is still free right now."""
+        day = date.fromisoformat(st["day"])
+        h, m = map(int, st["time"].split(":"))
+        start = datetime(day.year, day.month, day.day, h, m)
+        return start, start in self.free_list(st["service"], day)
+
+    def show_summary(self, ctx: _Ctx) -> None:
+        lang, st = ctx.lang, ctx.state
+        start, ok = self.resolve_slot(st)
+        if not ok:
+            self.ask_time(ctx, start.date(), note=self.t(lang, "slot_taken"))
+            return
+        svc = self.services[st["service"]]
+        ctx.state["step"] = "confirm"
+        ctx.say(self.t(lang, "summary", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
+                       date=self.tr.date(lang, start.date()), time=st["time"], name=html.escape(st["name"]),
+                       phone=html.escape(st["phone"]), price=self.price(lang, svc, approx=True)),
+                [[Button(self.t(lang, "confirm"), "confirm"), Button(self.t(lang, "cancel"), "abort")]])
+
+    def confirm(self, ctx: _Ctx) -> None:
+        lang, st = ctx.lang, ctx.state
+        if not all(k in st for k in ("service", "day", "time", "name", "phone")) or st["service"] not in self.services:
+            self.menu(ctx)
+            return
+        svc = self.services[st["service"]]
+        start, ok = self.resolve_slot(st)   # re-check: the time may have passed or been taken
+        appt_id = None
+        if ok:
+            appt_id = self.db.book(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=lang,
+                                   service_id=svc["id"], start=start, end=start + timedelta(minutes=svc["duration"]),
+                                   name=st["name"], phone=st["phone"], now=self.now())
+        if appt_id is None:
+            self.ask_time(ctx, start.date(), note=self.t(lang, "slot_taken"))
+            return
+        ctx.say(self.t(lang, "booked", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
+                       date=self.tr.date(lang, start.date()), time=st["time"]), self.back_to_menu(lang))
+        self.to_owners(ctx, "owner_new", **self.appt_fields(self.owner_lang, self.db.get(appt_id)))
+        ctx.state.clear()
+
+    def abort(self, ctx: _Ctx) -> None:
+        was_typing = ctx.state.get("step") in ("name", "phone", "callme_phone")
+        ctx.state.clear()
+        ctx.turn.close_keyboard = was_typing
+        ctx.say(self.t(ctx.lang, "booking_cancelled"), self.back_to_menu(ctx.lang))
+
+    def back(self, ctx: _Ctx) -> None:
+        """One step back: times -> days -> earliest/other day -> services."""
+        st = ctx.state
+        if st.get("step") == "time" and "service" in st:
+            st.pop("day", None); st.pop("time", None)
+            self.ask_day(ctx)
+        elif "service" in st:
+            self.choose_service(ctx, st["service"])
+        else:
+            self.book_start(ctx)
+
+    # ================= urgent call-back =================
+    def emergency(self, ctx: _Ctx) -> None:
+        ctx.say(self.t(ctx.lang, "emergency", phone=html.escape(self.c.get("phone", ""))),
+                [[Button(self.t(ctx.lang, "call_me"), "callme")], [Button(self.t(ctx.lang, "main_menu"), "menu")]])
+
+    def callme_start(self, ctx: _Ctx) -> None:
+        ctx.state.clear()
+        ctx.state["step"] = "callme_phone"
+        ctx.say(self.t(ctx.lang, "emergency_phone"), ask_phone=True)
+
+    def callme_phone(self, ctx: _Ctx, raw: str) -> None:
+        phone = self.clean_phone(raw or "")
+        if not phone:
+            ctx.say(self.t(ctx.lang, "invalid_phone"), ask_phone=True)
+            return
+        ctx.state.clear()
+        ctx.turn.close_keyboard = True
+        ctx.say(self.t(ctx.lang, "emergency_sent"))
+        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+        self.to_owners(ctx, "owner_urgent", name=html.escape(ctx.inc.display_name or "—"), phone=html.escape(phone))
+
+    # ================= feedback =================
+    def feedback(self, ctx: _Ctx, arg: str) -> None:
+        lang = ctx.lang
+        appt_id, _, score = arg.partition(":")
+        if not (appt_id.isdigit() and score.isdigit()):
+            self.menu(ctx)
+            return
+        score_n = max(1, min(5, int(score)))
+        row = self.db.set_rating(int(appt_id), ctx.key, score_n)
+        if not row:
+            ctx.say(self.t(lang, "feedback_done"))
+            return
+        if score_n >= 4:
+            body, buttons = self.t(lang, "feedback_thanks_high"), []
+            url = self.c.get("feedback", {}).get("review_url")
+            if url:
+                body += "\n\n" + self.t(lang, "feedback_review")
+                buttons = [[Button(self.t(lang, "review_btn"), url=url)]]
+            ctx.say(body, buttons)
+        else:
+            ctx.say(self.t(lang, "feedback_thanks_low"))
+            self.to_owners(ctx, "owner_low_rating", rating=score_n, **self.appt_fields(self.owner_lang, row))
+
+    # ================= doctor commands =================
+    def day_text(self, day: date) -> str:
+        lang = self.owner_lang
+        rows = self.db.day_schedule(day)
+        d = self.tr.date(lang, day)
+        if not rows:
+            return self.t(lang, "owner_day_none", date=d)
+        return "\n".join([self.t(lang, "owner_day_header", date=d)] +
+                         [self.t(lang, "owner_day_item", status="✅" if r["confirmed"] else "❔", **self.appt_fields(lang, r)) for r in rows])
+
+    def day_report(self, ctx: _Ctx, offset: int) -> None:
+        ctx.say(self.day_text(self.now().date() + timedelta(days=offset)))
+
+    def block_cmd(self, ctx: _Ctx, arg: str, unblock: bool) -> None:
+        """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""
+        lang = self.owner_lang
+        try:
+            day = date.fromisoformat(arg.split()[0]) if arg else None
+        except ValueError:
+            day = None
+        if day is None:
+            ctx.say(self.t(lang, "block_usage"))
+            return
+        d = self.tr.date(lang, day)
+        if unblock:
+            ctx.say(self.t(lang, "unblock_done" if self.db.remove_block(day) else "unblock_missing", date=d))
+            return
+        ok = self.db.add_block(day, self.now())
+        ctx.say(self.t(lang, "block_done" if ok else "block_exists", date=d, count=self.db.count_on(day)))
+
+    def blocks_cmd(self, ctx: _Ctx) -> None:
+        lang = self.owner_lang
+        rows = self.db.blocks_from(self.now().date())
+        if not rows:
+            ctx.say(self.t(lang, "blocks_none"))
+            return
+        ctx.say("\n".join([self.t(lang, "blocks_header")] + [f"• {self.tr.date(lang, date.fromisoformat(r['day']))}" for r in rows]))
+
+    def stats_text(self, days: int) -> str:
+        lang = self.owner_lang
+        now = self.now()
+        rows = self.db.appointments_between(now - timedelta(days=days), now + timedelta(days=self.c["booking"]["days_ahead"] + 1))
+        s = stats_mod.compute(rows, self.c, now)
+        base = self.c["currency"]["base"]
+        none = self.t(lang, "none")
+        top = ", ".join(f"{text(self.services[sid]['name'], lang)} ({n})" for sid, n in s["top_services"] if sid in self.services) or none
+        return self.t(lang, "stats", days=days, booked=s["booked"], cancelled=s["cancelled"], cancel_rate=s["cancel_rate"],
+                      completed=s["completed"], upcoming=s["upcoming"], confirmed_rate=s["confirmed_rate"],
+                      revenue=fmt(s["revenue"], base), pipeline=fmt(s["pipeline"], base), top=html.escape(top),
+                      weekday=self.tr.weekday(lang, s["busiest_weekday"]) if s["busiest_weekday"] is not None else none,
+                      rating=f"{s['avg_rating']} ({s['ratings']})" if s["avg_rating"] is not None else none)
+
+    def stats_cmd(self, ctx: _Ctx, arg: str) -> None:
+        days = int(arg) if arg.isdigit() else 30
+        ctx.say(self.stats_text(max(1, min(days, 365))))
+
+    def export_cmd(self, ctx: _Ctx) -> None:
+        rows = self.db.all_appointments()
+        ctx.say(self.t(self.owner_lang, "export_caption", count=len(rows)),
+                file=(f"appointments-{self.now():%Y%m%d}.csv", stats_mod.to_csv(rows)))
+
+    # ================= background jobs =================
+    def tick(self) -> list[Outbound]:
+        """Every minute: reminders (with attendance buttons), feedback requests, recall messages."""
+        now, out = self.now(), []
+        self.last_tick_at = datetime.now(self.tz)
+        confirm_h = self.c["booking"].get("confirm_reminder_hours")
+        for row, h in self.db.due_reminders(now, self.c["booking"].get("reminder_hours", [])):
+            lang = row["lang"]
+            f = self.appt_fields(lang, row)
+            args = dict(doctor=f["doctor"], date=f["date"], time=f["time"], service=f["service"])
+            if confirm_h and h == confirm_h and not row["confirmed"]:
+                reply = Reply(self.t(lang, "reminder_confirm", **args),
+                              [[Button(self.t(lang, "will_come"), f"att:{row['id']}"), Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]])
+            else:
+                reply = Reply(self.t(lang, "reminder", **args))
+            out.append(Outbound(row["channel"], row["chat_key"], reply))
+            self.db.mark_reminded(row["id"], h)
+
+        fb = self.c.get("feedback", {})
+        if fb.get("enabled") and self.has("feedback"):
+            for row in self.db.due_feedback(now, fb.get("delay_hours", 2)):
+                lang = row["lang"]
+                stars = [[Button("⭐" * n if n <= 3 else f"{n}⭐", f"fb:{row['id']}:{n}") for n in range(1, 6)]]
+                out.append(Outbound(row["channel"], row["chat_key"], Reply(self.t(lang, "feedback_ask", doctor=self.doctor_name(lang)), stars)))
+                self.db.mark_feedback_sent(row["id"])
+
+        recall = {s["id"]: s["recall_months"] for s in self.c["services"] if s.get("recall_months")} if self.has("recall") else {}
+        for row in self.db.due_recalls(now, recall):
+            lang = row["lang"]
+            out.append(Outbound(row["channel"], row["chat_key"], Reply(
+                self.t(lang, "recall", months=recall[row["service_id"]], service=self.svc_name(row["service_id"], lang)),
+                [[Button(self.t(lang, "recall_btn"), f"book_svc:{row['service_id']}")]])))
+            self.db.mark_recall_sent(row["id"])
+        return out
+
+    def morning_summary(self) -> list[Outbound]:
+        body = self.t(self.owner_lang, "owner_morning") + "\n\n" + self.day_text(self.now().date())
+        return [Outbound(ch, chat, Reply(body)) for ch, chat in self.owners]
