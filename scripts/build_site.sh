@@ -9,4 +9,6 @@ cp -R site/. _site/
 python3 -c "import json, sys; sys.path.insert(0, '.'); from bot.config import load_clinic; \
 json.dump(load_clinic(), open('_site/data/clinic.json', 'w', encoding='utf-8'), ensure_ascii=False)"
 cp locales/*.json _site/data/locales/
+# render the default language to HTML (needs Node 18+), inline CSS and data
+node scripts/prerender.mjs _site
 echo "Built _site/. Preview: python3 -m http.server 8000 -d _site"

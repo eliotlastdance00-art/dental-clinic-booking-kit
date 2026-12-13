@@ -17,12 +17,29 @@ English · Русский · Türkmençe
 Patients find the doctor online, tap **Book**, and pick a free time in about 30 seconds. The doctor gets every booking in Telegram right away, and patients get reminders before their visit.
 
 ### Website (`site/`)
-- One-page site: about the doctor, services and prices, opening hours, contact details and FAQ
-- **Language switcher** (EN / RU / TK) and **currency switcher** (TMT / USD / EUR), both remembered per visitor
-- **Symptom helper:** the visitor picks what bothers them ("toothache", "bleeding gums"…) and gets suggested services. Urgent symptoms show the phone first. It is a booking helper, not a diagnosis.
-- **Price estimate:** add services to an estimate and see the total in the chosen currency
-- **Book** buttons open the Telegram bot with that service already selected (`?start=book_<service>`)
-- Works on phones, has a dark mode, and needs no build tools or framework. Hosted free on GitHub Pages.
+<p>
+  <img src="docs/screenshots/desktop.png" alt="Desktop: the doctor's page with the tooth chart" width="64%">
+  <img src="docs/screenshots/mobile-helper.png" alt="Phone: a tapped tooth opens the symptom helper" width="30%">
+</p>
+
+- **Tooth chart in the hero:** the patient taps the tooth that bothers them, picks what is wrong and gets the right visit. Urgent cases (swelling, a broken bracket) show a call button first. It is a booking helper, not a diagnosis.
+- **About the doctor:** photo or monogram, an optional introduction video that loads only after a tap, bio, years in practice, education timeline
+- **Services and prices** as expandable rows, prices in TMT, USD or EUR (the manat price stays visible), price estimate
+- **Live status** ("Open now, until 13:00", "Closed today (holiday). Opens Mon at 09:00") in the clinic's time zone, today highlighted, upcoming closures incl. Oraza and Gurban Bayram
+- **Book** opens the doctor's Telegram bot with the service selected; without a bot it calls the doctor
+- Three themes from the specialty (`clinical`, `calm`, `playful`), three languages, keyboard and screen-reader friendly, WCAG AA contrast
+
+**Built for slow mobile internet.** The page is rendered to HTML at build time with its CSS and data inlined, so text appears before any script runs and nothing waits on a second request. Budget, checked in CI: HTML ≤ 40 KB and JS ≤ 40 KB compressed (today about 16 KB and 15 KB), one self-hosted font of 16–34 KB per script, no third-party code, video only on tap.
+
+**Architecture** (clean architecture + atomic design, no framework):
+```
+site/js/domain/      pure rules: money, opening status and holidays, estimate     (no DOM, no texts)
+site/js/view-model.js turns config + language + state into what the page shows
+site/js/ui/          atoms → molecules → organisms → page: functions from data to escaped HTML
+site/js/app.js       the only module that touches the browser: events, storage, language loading
+site/css/            tokens → base → atoms → molecules → organisms (raw values only in tokens)
+scripts/prerender.mjs  renders the default language at build time
+```
 
 ### Telegram bot (`bot/`)
 **Smart booking**
@@ -117,9 +134,9 @@ bot/slots.py           availability and earliest free time (pure functions)
 presets/dental/        specialty presets: services, symptoms, FAQ, texts, theme
 bot/storage.py         SQLite: patients (channel:id), conversations, appointments, waiting list, closed days, ratings
 bot/stats.py, money.py statistics, CSV export, currency formatting
-site/                  static website (HTML, CSS, vanilla JS)
-scripts/build_site.sh  copies site + config + locales into _site/
-tests/                 pytest suite
+site/                  static website (see Architecture above)
+scripts/build_site.sh  resolves the config, copies the site and pre-renders it into _site/ (needs Python 3 and Node 18+)
+tests/                 pytest suite; tests/js: node --test for the website
 ```
 
 ## Plans

@@ -58,11 +58,11 @@ def test_locales_have_same_keys_and_placeholders(lang):
 
 
 def test_site_uses_only_existing_keys():
-    html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    js = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
-    used = set(re.findall(r'data-i18n="([a-z0-9_]+)"', html)) | set(re.findall(r"""\bT\(["']([a-z0-9_]+)["']""", js))
+    used = set()
+    for f in (ROOT / "site" / "js").rglob("*.js"):
+        used |= set(re.findall(r"""\bt\(["']([a-z0-9_]+)["']""", f.read_text(encoding="utf-8")))
     missing = used - set(_locale("en")["site"])
-    assert not missing, f"site uses unknown keys: {missing}"
+    assert used and not missing, f"site uses unknown keys: {missing}"
 
 
 # ---------------- slots ----------------
