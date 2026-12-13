@@ -1,0 +1,281 @@
+"""aiohttp adapter: admin panel + public site + /health, in the bot's own process.
+
+Thin by design: requests are mapped to bot.admin (store, auth, forms) and bot.web.views. Nothing here decides
+business rules."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+from typing import Callable
+
+from aiohttp import web
+
+from ..admin import forms as F
+from ..admin.auth import SESSION_TTL, Auth
+from ..admin.store import SettingsStore
+from ..config import DAYS, ROOT, ConfigError, resolve
+from . import views
+from .uploads import VIDEO_MAX, check
+
+log = logging.getLogger("dental-bot")
+COOKIE = "adm"
+FORM = web.RequestKey("form", object)   # the parsed POST body, read once by the CSRF check
+ADMIN_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
+             "frame-ancestors 'none'; base-uri 'none'")
+SITE_CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; "
+            "script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+
+
+def _locales() -> dict[str, dict]:
+    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "locales").glob("*.json")}
+
+
+class AdminApp:
+    def __init__(self, store: SettingsStore, auth: Auth, *, site_dir: Path, uploads_dir: Path,
+                 health: Callable[[], dict] | None = None, secure_cookie: bool = False):
+        self.store, self.auth = store, auth
+        self.site_dir, self.uploads = Path(site_dir), Path(uploads_dir)
+        self.health = health
+        self.secure_cookie = secure_cookie
+        self.locales = _locales()
+
+    # ---------- helpers ----------
+    def _t(self, raw: dict):
+        lang = raw.get("owner_language", raw.get("default_language", "en"))
+        texts = self.locales.get(lang, self.locales["en"])["admin"]
+        return (lambda key: texts.get(key) or self.locales["en"]["admin"].get(key, key)), lang
+
+    def _page(self, request, raw: dict, active: str, body: str, flash=None, status: int = 200) -> web.Response:
+        t, lang = self._t(raw)
+        sid = request.cookies.get(COOKIE)
+        doctor = resolve(dict(raw))["name"]
+        html = views.layout(t, doctor=doctor, active=active, body=body, csrf=self.auth.session(sid).csrf, flash=flash, lang=lang)
+        return web.Response(text=html, content_type="text/html", status=status)
+
+    def _flash(self, request, raw: dict):
+        t, _ = self._t(raw)
+        for key, kind in (("saved", "ok"), ("undone", "ok"), ("undo_none", "error")):
+            if key in request.query:
+                return kind, t(key)
+        return None
+
+    async def _save(self, raw: dict) -> str | None:
+        """Save in a worker thread (validation + site rebuild must not block the bot). Returns an error text."""
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, self.store.save, raw)
+            return None
+        except ConfigError as err:
+            return str(err)
+
+    # ---------- middleware ----------
+    @web.middleware
+    async def security(self, request: web.Request, handler):
+        is_admin = request.path.startswith("/admin")
+        if is_admin and request.path != "/admin/login":
+            sid = request.cookies.get(COOKIE)
+            if not self.auth.session(sid):
+                raw = self.store.load_raw()
+                t, lang = self._t(raw)
+                return self._headers(web.Response(text=views.message_page(t, t("login_expired"), lang), content_type="text/html", status=403), True)
+            if request.method == "POST":
+                data = await request.post()
+                if not self.auth.check_csrf(sid, data.get("csrf")):
+                    return self._headers(web.Response(text="Forbidden", status=403), True)
+                request[FORM] = data
+        resp = await handler(request)
+        return self._headers(resp, is_admin)
+
+    @staticmethod
+    def _headers(resp: web.StreamResponse, admin: bool) -> web.StreamResponse:
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Content-Security-Policy"] = ADMIN_CSP if admin else SITE_CSP
+        resp.headers["Referrer-Policy"] = "no-referrer" if admin else "strict-origin-when-cross-origin"
+        resp.headers["X-Frame-Options"] = "DENY"
+        if admin:
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # ---------- login / logout / undo ----------
+    async def login(self, request: web.Request):
+        sid = self.auth.redeem(request.query.get("t", ""))
+        if not sid:
+            raw = self.store.load_raw()
+            t, lang = self._t(raw)
+            return web.Response(text=views.message_page(t, t("login_expired"), lang), content_type="text/html", status=403)
+        resp = web.HTTPSeeOther("/admin/")
+        resp.set_cookie(COOKIE, sid, max_age=int(SESSION_TTL.total_seconds()), httponly=True, samesite="Strict",
+                        secure=self.secure_cookie, path="/admin")
+        raise resp
+
+    async def logout(self, request: web.Request):
+        self.auth.logout(request.cookies.get(COOKIE))
+        resp = web.HTTPSeeOther("/")
+        resp.del_cookie(COOKIE, path="/admin")
+        raise resp
+
+    async def undo(self, request: web.Request):
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, self.store.undo)
+            raise web.HTTPSeeOther("/admin/?undone=1")
+        except ConfigError:
+            raise web.HTTPSeeOther("/admin/?undo_none=1")
+
+    # ---------- pages ----------
+    async def dashboard(self, request: web.Request):
+        raw = self.store.load_raw()
+        t, _ = self._t(raw)
+        body = views.dashboard(t, plan=raw.get("plan", "standard"), health=self.health() if self.health else None,
+                               versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf)
+        return self._page(request, raw, "dashboard", body, self._flash(request, raw))
+
+    async def section(self, request: web.Request):
+        name = request.match_info["section"]
+        raw = self.store.load_raw()
+        if request.method == "POST":
+            return await self._submit(request, name, raw, request[FORM])
+        return self._render(request, name, raw, self._values(name, raw), {}, self._flash(request, raw))
+
+    def _values(self, name: str, raw: dict) -> F.SimpleForm:
+        c, langs = resolve(dict(raw)), raw["languages"]
+        d: dict = {}
+        if name == "profile":
+            doc = raw.get("doctor", {})
+            for key, src in (("name", doc.get("name")), ("title", doc.get("title")), ("bio", doc.get("bio"))):
+                for lang in langs:
+                    d[f"{key}_{lang}"] = (src or {}).get(lang, "")
+            d["since"] = str(doc.get("practising_since", ""))
+            d["edu_year"] = [str(x["year"]) for x in doc.get("education", [])]
+            for lang in langs:
+                d[f"edu_text_{lang}"] = [x["text"].get(lang, "") for x in doc.get("education", [])]
+        elif name == "contacts":
+            d.update(phone=c.get("phone", ""), map_url=c.get("map_url", ""), telegram_bot_username=c.get("telegram_bot_username", ""))
+            for lang in langs:
+                d[f"address_{lang}"] = (c.get("address") or {}).get(lang, "")
+        elif name == "hours":
+            for day in DAYS:
+                h = c["hours"].get(day)
+                d.update({f"{day}_open": h[0] if h else "", f"{day}_close": h[1] if h else "", f"{day}_closed": "" if h else "on"})
+            br = (c.get("breaks") or [[]])[0] if c.get("breaks") else []
+            d.update(break_start=br[0] if br else "", break_end=br[1] if br else "")
+        elif name == "prices":
+            for code in c["currency"].get("display", []):
+                if code != c["currency"]["base"]:
+                    d[f"rate_{code}"] = str(c["currency"].get("rates", {}).get(code, ""))
+        return F.SimpleForm(d)
+
+    def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200):
+        t, lang = self._t(raw)
+        c, langs = resolve(dict(raw)), raw["languages"]
+        csrf = self.auth.session(request.cookies.get(COOKIE)).csrf
+        get = lambda n, default="": values.get(n, default) or default  # noqa: E731
+        if name == "profile":
+            body = views.profile(t, langs, get, lambda n: list(values.getall(n, [])), errors, csrf)
+        elif name == "contacts":
+            body = views.contacts(t, langs, get, errors, csrf)
+        elif name == "hours":
+            body = views.hours(t, self.locales[lang]["weekdays_short"], get, errors, csrf)
+        elif name == "services":
+            rows = [{"id": s["id"], "price": s["price"], "duration": s["duration"], "name": s["name"], "description": s.get("description", {})}
+                    for s in c["services"]]
+            body = views.services(t, langs, rows, c["currency"]["base"], errors, csrf)
+        elif name == "appearance":
+            body = views.appearance(t, profession=c.get("profession", "dental"), specialty=c.get("specialty", ""), theme=c.get("theme", "clinical"),
+                                    langs=c["languages"], available=sorted(self.locales), default_language=c["default_language"],
+                                    names={k: v["language_name"] for k, v in self.locales.items()}, owner_lang=lang, errors=errors, csrf=csrf)
+        elif name == "prices":
+            codes = [x for x in c["currency"].get("display", []) if x != c["currency"]["base"]]
+            body = views.prices(t, base=c["currency"]["base"], codes=codes, get=get, errors=errors, csrf=csrf)
+        elif name == "media":
+            doc = raw.get("doctor", {})
+            body = views.media(t, photo=doc.get("photo") or None, video=doc.get("video") or None, errors=errors, csrf=csrf)
+        else:
+            raise web.HTTPNotFound()
+        if errors and not flash:
+            flash = ("error", t("errors_found"))
+        return self._page(request, raw, name, body, flash, status)
+
+    async def _submit(self, request, name: str, raw: dict, data):
+        if name == "profile":
+            new, errors = F.apply_profile(raw, data)
+        elif name == "contacts":
+            new, errors = F.apply_contacts(raw, data)
+        elif name == "hours":
+            new, errors = F.apply_hours(raw, data)
+        elif name == "services":
+            new, errors = F.apply_services(raw, resolve(dict(raw))["services"], data)
+        elif name == "appearance":
+            new, errors = F.apply_appearance(raw, data, sorted(self.locales))
+        elif name == "prices":
+            new, errors = F.apply_prices(raw, data)
+        else:
+            raise web.HTTPNotFound()
+        if errors:
+            return self._render(request, name, raw, data, errors, status=400)
+        problem = await self._save(new)
+        if problem:
+            t, _ = self._t(raw)
+            return self._render(request, name, raw, data, {}, ("error", t("err_config").replace("{msg}", problem)), status=400)
+        raise web.HTTPSeeOther(f"/admin/{name}?saved=1")
+
+    # ---------- uploads ----------
+    async def upload(self, request: web.Request):
+        kind = request.match_info["kind"]
+        raw = self.store.load_raw()
+        f = request[FORM].get("file")
+        content = f.file.read(VIDEO_MAX + 1) if hasattr(f, "file") else b""
+        ext, err = check(kind, content)
+        if err:
+            return self._render(request, "media", raw, F.SimpleForm({}), {kind: err}, status=400)
+        self.uploads.mkdir(parents=True, exist_ok=True)
+        for old in self.uploads.glob(f"{kind}.*"):
+            old.unlink()
+        (self.uploads / f"{kind}.{ext}").write_bytes(content)
+        raw = dict(raw)
+        raw["doctor"] = {**raw.get("doctor", {}), kind: f"media/{kind}.{ext}"}
+        problem = await self._save(raw)
+        raise web.HTTPSeeOther("/admin/media?saved=1" if not problem else "/admin/media")
+
+    async def remove_media(self, request: web.Request):
+        kind = request[FORM].get("kind")
+        if kind not in ("photo", "video"):
+            raise web.HTTPBadRequest()
+        raw = dict(self.store.load_raw())
+        raw["doctor"] = {**raw.get("doctor", {}), kind: ""}
+        for old in self.uploads.glob(f"{kind}.*"):
+            old.unlink()
+        await self._save(raw)
+        raise web.HTTPSeeOther("/admin/media?saved=1")
+
+    # ---------- public site and health ----------
+    async def to_dashboard(self, request: web.Request):
+        raise web.HTTPFound("/admin/")
+
+    async def index(self, request: web.Request):
+        page = self.site_dir / "index.html"
+        if not page.is_file():
+            return web.Response(text="The website is being built.", status=503)
+        return web.FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+    async def health_json(self, request: web.Request):
+        if not self.health:
+            raise web.HTTPNotFound()
+        report = self.health()
+        return web.json_response(report, status=200 if report["status"] == "ok" else 503)
+
+    def app(self) -> web.Application:
+        app = web.Application(middlewares=[self.security], client_max_size=VIDEO_MAX + 1024 * 1024)
+        app.router.add_get("/admin/login", self.login)
+        app.router.add_post("/admin/logout", self.logout)
+        app.router.add_post("/admin/undo", self.undo)
+        app.router.add_get("/admin/", self.dashboard)
+        app.router.add_get("/admin", self.to_dashboard)
+        app.router.add_post("/admin/media/remove", self.remove_media)
+        app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
+        app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
+        app.router.add_get("/health", self.health_json)
+        app.router.add_get("/", self.index)
+        if self.site_dir.is_dir():
+            app.router.add_static("/", self.site_dir, show_index=False, follow_symlinks=False)
+        return app
