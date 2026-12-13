@@ -1,0 +1,236 @@
+{
+  "id": "surgeon",
+  "theme": "calm",
+  "title": {
+    "en": "Oral surgeon",
+    "ru": "Стоматолог-хирург",
+    "tk": "Diş hirurgy"
+  },
+  "tagline": {
+    "en": "Calm, careful dental surgery",
+    "ru": "Спокойная и аккуратная хирургия",
+    "tk": "Asuda we ünsli diş hirurgiýasy"
+  },
+  "subtitle": {
+    "en": "Extractions, wisdom teeth and minor oral surgery under local anaesthetic.",
+    "ru": "Удаление зубов, зубы мудрости и малая хирургия под местной анестезией.",
+    "tk": "Diş çekmek, akyl dişleri we kiçi agyz hirurgiýasy ýerli agyrysyzlandyryş bilen."
+  },
+  "services": [
+    {
+      "id": "consult",
+      "duration": 30,
+      "price": 80,
+      "name": {
+        "en": "Surgical consultation",
+        "ru": "Консультация хирурга",
+        "tk": "Hirurg maslahaty"
+      },
+      "description": {
+        "en": "Exam, X-ray review and a plan.",
+        "ru": "Осмотр, оценка снимков и план.",
+        "tk": "Barlag, rentgen seljermesi we meýilnama."
+      }
+    },
+    {
+      "id": "extraction",
+      "duration": 30,
+      "price": 140,
+      "name": {
+        "en": "Tooth extraction",
+        "ru": "Удаление зуба",
+        "tk": "Diş çekmek"
+      },
+      "description": {
+        "en": "Simple extraction under local anaesthetic.",
+        "ru": "Простое удаление под местной анестезией.",
+        "tk": "Ýerli agyrysyzlandyryş bilen ýönekeý diş çekmek."
+      }
+    },
+    {
+      "id": "wisdom",
+      "duration": 60,
+      "price": 400,
+      "name": {
+        "en": "Wisdom tooth removal",
+        "ru": "Удаление зуба мудрости",
+        "tk": "Akyl dişini çekmek"
+      },
+      "description": {
+        "en": "Including impacted and partly erupted teeth.",
+        "ru": "В том числе ретинированных и полуретинированных.",
+        "tk": "Doly ýa-da ýarym çykmadyk dişler hem."
+      }
+    },
+    {
+      "id": "cyst",
+      "duration": 60,
+      "price": 600,
+      "name": {
+        "en": "Cyst removal",
+        "ru": "Удаление кисты",
+        "tk": "Kistany aýyrmak"
+      },
+      "description": {
+        "en": "Removing a cyst at the root, saving the tooth when possible.",
+        "ru": "Удаление кисты у корня, по возможности с сохранением зуба.",
+        "tk": "Köküň ujundaky kistany aýyrmak, mümkin bolsa dişi saklamak."
+      }
+    },
+    {
+      "id": "frenectomy",
+      "duration": 30,
+      "price": 250,
+      "name": {
+        "en": "Tongue or lip tie correction",
+        "ru": "Пластика уздечки",
+        "tk": "Dil ýa-da dodak ýüwejigini düzetmek"
+      },
+      "description": {
+        "en": "Short procedure that frees a tight frenulum.",
+        "ru": "Короткая процедура при короткой уздечке.",
+        "tk": "Gysga ýüwejik üçin gysga amal."
+      }
+    },
+    {
+      "id": "abscess",
+      "duration": 30,
+      "price": 150,
+      "name": {
+        "en": "Urgent swelling treatment",
+        "ru": "Срочная помощь при отёке",
+        "tk": "Çişde gyssagly kömek"
+      },
+      "description": {
+        "en": "Same-day help for an abscess or acute swelling.",
+        "ru": "Помощь в день обращения при флюсе или остром отёке.",
+        "tk": "Ýiti çişde ýa-da iriňlemede şol gün kömek."
+      }
+    }
+  ],
+  "symptoms": [
+    {
+      "id": "wisdom",
+      "urgent": false,
+      "label": {
+        "en": "Wisdom tooth hurts",
+        "ru": "Болит зуб мудрости",
+        "tk": "Akyl dişim agyrýar"
+      },
+      "services": [
+        "consult",
+        "wisdom"
+      ]
+    },
+    {
+      "id": "swelling",
+      "urgent": true,
+      "label": {
+        "en": "Swelling of the gum or cheek",
+        "ru": "Отёк десны или щеки",
+        "tk": "Diş etinde ýa-da ýaňakda çiş"
+      },
+      "services": [
+        "abscess",
+        "consult"
+      ]
+    },
+    {
+      "id": "broken_root",
+      "urgent": false,
+      "label": {
+        "en": "Only the root of a tooth is left",
+        "ru": "Остался только корень зуба",
+        "tk": "Dişiň diňe köki galdy"
+      },
+      "services": [
+        "consult",
+        "extraction"
+      ]
+    },
+    {
+      "id": "tie",
+      "urgent": false,
+      "label": {
+        "en": "Short tongue or lip tie",
+        "ru": "Короткая уздечка",
+        "tk": "Gysga ýüwejik"
+      },
+      "services": [
+        "consult",
+        "frenectomy"
+      ]
+    },
+    {
+      "id": "after",
+      "urgent": true,
+      "label": {
+        "en": "Pain after an extraction",
+        "ru": "Боль после удаления",
+        "tk": "Diş çekilenden soň agyry"
+      },
+      "services": [
+        "consult"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": {
+        "en": "What should I do after an extraction?",
+        "ru": "Что делать после удаления?",
+        "tk": "Diş çekilenden soň näme etmeli?"
+      },
+      "a": {
+        "en": "Don't eat for 2 hours, avoid hot drinks and rinsing for a day. You get written instructions after the visit.",
+        "ru": "Не есть 2 часа, сутки не пить горячее и не полоскать. После визита вы получите памятку.",
+        "tk": "2 sagat iýmäň, bir gije-gündiz yssy içmäň we çaýkamaň. Gelişden soň ýazmaça maslahat berilýär."
+      }
+    }
+  ],
+  "journey": {
+    "title": {
+      "en": "How a procedure goes",
+      "ru": "Как проходит операция",
+      "tk": "Amal nähili geçýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Consultation and X-ray",
+          "ru": "Консультация и снимок",
+          "tk": "Maslahat we rentgen"
+        },
+        "text": {
+          "en": "We explain what will be done and how long healing takes.",
+          "ru": "Объясняем, что будет сделано и сколько займёт заживление.",
+          "tk": "Näme ediljekdigini we bitişmegiň näçe wagt aljakdygyny düşündirýäris."
+        }
+      },
+      {
+        "title": {
+          "en": "Procedure",
+          "ru": "Операция",
+          "tk": "Amal"
+        },
+        "text": {
+          "en": "Under local anaesthetic; you feel pressure, not pain.",
+          "ru": "Под местной анестезией: давление, а не боль.",
+          "tk": "Ýerli agyrysyzlandyryş bilen: basyş duýulýar, agyry däl."
+        }
+      },
+      {
+        "title": {
+          "en": "Healing",
+          "ru": "Заживление",
+          "tk": "Bitişmek"
+        },
+        "text": {
+          "en": "Written aftercare advice and a follow-up visit.",
+          "ru": "Письменная памятка и контрольный визит.",
+          "tk": "Ýazmaça maslahat we gözegçilik gelşi."
+        }
+      }
+    ]
+  }
+}

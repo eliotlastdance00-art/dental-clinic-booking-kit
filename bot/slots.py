@@ -10,8 +10,8 @@ from typing import Callable
 from .config import DAYS
 from .holidays import holiday_on
 
-Busy = Callable[[str, date], list[tuple[datetime, datetime]]]   # (doctor_id, day) -> busy intervals
-Blocked = Callable[[str, date], bool]                            # (doctor_id, day) -> day blocked for doctor
+Busy = Callable[[date], list[tuple[datetime, datetime]]]   # day -> booked intervals
+Blocked = Callable[[date], bool]                            # day -> closed by the doctor (vacation, sick day)
 
 
 def _at(day: date, hm: str) -> datetime:
@@ -65,32 +65,21 @@ def bookable_days(clinic: dict, today: date) -> list[date]:
     return [today + timedelta(days=i) for i in range(n + 1) if opening_window(clinic, today + timedelta(days=i))]
 
 
-def doctors_for(clinic: dict, service_id: str) -> list[str]:
-    return [d["id"] for d in clinic["doctors"] if service_id in d["services"]]
+def service_duration(clinic: dict, service_id: str) -> int:
+    return next(s["duration"] for s in clinic["services"] if s["id"] == service_id)
 
 
-def free_by_time(clinic: dict, day: date, service_id: str, doctor_ids: list[str], busy: Busy, blocked: Blocked,
-                 now: datetime) -> dict[datetime, str]:
-    """For 'any doctor': every free start time on `day`, mapped to the doctor who takes it.
-    When several doctors are free, the one with fewer appointments that day is chosen (spreads the load)."""
-    duration = next(s["duration"] for s in clinic["services"] if s["id"] == service_id)
-    load, options = {}, {}
-    for did in doctor_ids:
-        if blocked(did, day):
-            continue
-        b = busy(did, day)
-        load[did] = len(b)
-        for t in free_starts(clinic, day, duration, b, now):
-            options.setdefault(t, []).append(did)
-    return {t: min(ds, key=lambda d: (load[d], doctor_ids.index(d))) for t, ds in sorted(options.items())}
+def free_times(clinic: dict, day: date, service_id: str, busy: Busy, blocked: Blocked, now: datetime) -> list[datetime]:
+    """Every free start time for the service on `day` (empty if the day is closed)."""
+    if blocked(day):
+        return []
+    return free_starts(clinic, day, service_duration(clinic, service_id), busy(day), now)
 
 
-def earliest_slot(clinic: dict, service_id: str, doctor_ids: list[str], busy: Busy, blocked: Blocked,
-                  now: datetime) -> tuple[datetime, str] | None:
-    """The first free (start, doctor) for the service within the booking window, or None."""
+def earliest_slot(clinic: dict, service_id: str, busy: Busy, blocked: Blocked, now: datetime) -> datetime | None:
+    """The first free start time for the service within the booking window, or None."""
     for day in bookable_days(clinic, now.date()):
-        found = free_by_time(clinic, day, service_id, doctor_ids, busy, blocked, now)
+        found = free_times(clinic, day, service_id, busy, blocked, now)
         if found:
-            t = min(found)
-            return t, found[t]
+            return found[0]
     return None

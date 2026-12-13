@@ -1,0 +1,277 @@
+{
+  "id": "orthodontist",
+  "theme": "clinical",
+  "title": {
+    "en": "Orthodontist",
+    "ru": "Ортодонт",
+    "tk": "Ortodont"
+  },
+  "tagline": {
+    "en": "Straight teeth at any age",
+    "ru": "Ровные зубы в любом возрасте",
+    "tk": "Islendik ýaşda göni dişler"
+  },
+  "subtitle": {
+    "en": "Braces and clear aligners for children and adults. Start with a consultation and a treatment plan.",
+    "ru": "Брекеты и элайнеры для детей и взрослых. Начните с консультации и плана лечения.",
+    "tk": "Çagalar we ulular üçin breketler we elaýnerler. Maslahatdan we bejergi meýilnamasyndan başlaň."
+  },
+  "services": [
+    {
+      "id": "consult",
+      "duration": 30,
+      "price": 100,
+      "name": {
+        "en": "Orthodontic consultation",
+        "ru": "Консультация ортодонта",
+        "tk": "Ortodont maslahaty"
+      },
+      "description": {
+        "en": "Bite check and treatment options.",
+        "ru": "Оценка прикуса и варианты лечения.",
+        "tk": "Dişleýşi barlamak we bejergi görnüşleri."
+      }
+    },
+    {
+      "id": "diagnostics",
+      "duration": 60,
+      "price": 300,
+      "name": {
+        "en": "Diagnostics and treatment plan",
+        "ru": "Диагностика и план лечения",
+        "tk": "Diagnostika we bejergi meýilnamasy"
+      },
+      "description": {
+        "en": "Photos, impressions or scan, X-ray analysis and a written plan.",
+        "ru": "Фото, слепки или скан, анализ снимков и план лечения.",
+        "tk": "Suratlar, galyp ýa-da skan, rentgen seljermesi we ýazmaça meýilnama."
+      }
+    },
+    {
+      "id": "braces_metal",
+      "duration": 90,
+      "price": 3500,
+      "name": {
+        "en": "Metal braces (one jaw)",
+        "ru": "Металлические брекеты (одна челюсть)",
+        "tk": "Metal breketler (bir eňek)"
+      },
+      "description": {
+        "en": "Reliable and affordable, fitted in one visit.",
+        "ru": "Надёжно и доступно, установка за один визит.",
+        "tk": "Ygtybarly we elýeterli, bir gelişde dakylýar."
+      }
+    },
+    {
+      "id": "braces_ceramic",
+      "duration": 90,
+      "price": 5000,
+      "name": {
+        "en": "Ceramic braces (one jaw)",
+        "ru": "Керамические брекеты (одна челюсть)",
+        "tk": "Keramik breketler (bir eňek)"
+      },
+      "description": {
+        "en": "Tooth-coloured brackets that are barely visible.",
+        "ru": "Брекеты в цвет зубов, почти незаметны.",
+        "tk": "Diş reňkinde, gaty az görünýän breketler."
+      }
+    },
+    {
+      "id": "aligners",
+      "duration": 60,
+      "price": 8000,
+      "name": {
+        "en": "Clear aligners",
+        "ru": "Элайнеры (прозрачные капы)",
+        "tk": "Elaýnerler (aýdyň kapalar)"
+      },
+      "description": {
+        "en": "Removable clear trays instead of braces. Price for the start of treatment.",
+        "ru": "Съёмные прозрачные капы вместо брекетов. Цена за начало лечения.",
+        "tk": "Breketleriň ýerine aýrylýan aýdyň kapalar. Bahasy bejerginiň başlangyjy üçin."
+      }
+    },
+    {
+      "id": "adjustment",
+      "duration": 30,
+      "price": 150,
+      "name": {
+        "en": "Braces check-up and adjustment",
+        "ru": "Плановый визит и активация",
+        "tk": "Breket barlagy we sazlamak"
+      },
+      "description": {
+        "en": "Regular visit to adjust the arch wire.",
+        "ru": "Регулярный визит для смены или активации дуги.",
+        "tk": "Dugany sazlamak üçin yzygiderli geliş."
+      },
+      "recall_months": 1
+    },
+    {
+      "id": "retainer",
+      "duration": 45,
+      "price": 800,
+      "name": {
+        "en": "Retainer",
+        "ru": "Ретейнер",
+        "tk": "Retener"
+      },
+      "description": {
+        "en": "Keeps teeth in place after braces.",
+        "ru": "Удерживает результат после брекетов.",
+        "tk": "Breketlerden soň netijäni saklaýar."
+      }
+    }
+  ],
+  "symptoms": [
+    {
+      "id": "crooked",
+      "urgent": false,
+      "label": {
+        "en": "Crooked or crowded teeth",
+        "ru": "Кривые или скученные зубы",
+        "tk": "Egri ýa-da gysylyp duran dişler"
+      },
+      "services": [
+        "consult",
+        "diagnostics"
+      ]
+    },
+    {
+      "id": "gaps",
+      "urgent": false,
+      "label": {
+        "en": "Gaps between teeth",
+        "ru": "Щели между зубами",
+        "tk": "Dişleriň arasynda boşluk"
+      },
+      "services": [
+        "consult",
+        "braces_ceramic",
+        "aligners"
+      ]
+    },
+    {
+      "id": "bite",
+      "urgent": false,
+      "label": {
+        "en": "Teeth don't close properly",
+        "ru": "Неправильный прикус",
+        "tk": "Dişler dogry ýapylmaýar"
+      },
+      "services": [
+        "consult",
+        "diagnostics"
+      ]
+    },
+    {
+      "id": "invisible",
+      "urgent": false,
+      "label": {
+        "en": "I want invisible braces",
+        "ru": "Хочу незаметные брекеты",
+        "tk": "Görünmeýän breket isleýärin"
+      },
+      "services": [
+        "aligners",
+        "braces_ceramic"
+      ]
+    },
+    {
+      "id": "child",
+      "urgent": false,
+      "label": {
+        "en": "Check my child's bite (age 7+)",
+        "ru": "Проверить прикус ребёнка (7+ лет)",
+        "tk": "Çagamyň dişleýşini barlamak (7+ ýaş)"
+      },
+      "services": [
+        "consult"
+      ]
+    },
+    {
+      "id": "bracket",
+      "urgent": true,
+      "label": {
+        "en": "A bracket came off or a wire hurts",
+        "ru": "Отклеился брекет или колет дуга",
+        "tk": "Breket ýazdy ýa-da duga sanjylýar"
+      },
+      "services": [
+        "adjustment"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": {
+        "en": "Am I too old for braces?",
+        "ru": "Не поздно ли ставить брекеты взрослому?",
+        "tk": "Uly adama breket dakmak gijä galdymy?"
+      },
+      "a": {
+        "en": "No. Teeth can be moved at any age if the gums are healthy.",
+        "ru": "Нет. Зубы можно выровнять в любом возрасте, если дёсны здоровы.",
+        "tk": "Ýok. Diş etleri sagdyn bolsa, dişleri islendik ýaşda göneldip bolýar."
+      }
+    },
+    {
+      "q": {
+        "en": "How long does treatment take?",
+        "ru": "Сколько длится лечение?",
+        "tk": "Bejergi näçe dowam edýär?"
+      },
+      "a": {
+        "en": "Usually 12 to 24 months. You get an exact estimate after diagnostics.",
+        "ru": "Обычно от 12 до 24 месяцев. Точный срок — после диагностики.",
+        "tk": "Adatça 12–24 aý. Takyk möhlet diagnostikadan soň belli bolýar."
+      }
+    }
+  ],
+  "journey": {
+    "title": {
+      "en": "How straightening works",
+      "ru": "Как выравниваются зубы",
+      "tk": "Dişler nädip gönelýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Consultation and diagnostics",
+          "ru": "Консультация и диагностика",
+          "tk": "Maslahat we diagnostika"
+        },
+        "text": {
+          "en": "Photos, a scan and a written plan with the time and price.",
+          "ru": "Фото, скан и письменный план со сроками и ценой.",
+          "tk": "Suratlar, skan we möhleti hem bahasy ýazylan meýilnama."
+        }
+      },
+      {
+        "title": {
+          "en": "Braces or aligners",
+          "ru": "Брекеты или элайнеры",
+          "tk": "Breketler ýa-da elaýnerler"
+        },
+        "text": {
+          "en": "Usually 12 to 24 months, with a short visit every few weeks.",
+          "ru": "Обычно 12–24 месяца, короткий визит раз в несколько недель.",
+          "tk": "Adatça 12–24 aý, birnäçe hepdeden bir gysga geliş."
+        }
+      },
+      {
+        "title": {
+          "en": "Retainer",
+          "ru": "Ретейнер",
+          "tk": "Retener"
+        },
+        "text": {
+          "en": "Keeps your teeth straight after the braces come off.",
+          "ru": "Сохраняет ровные зубы после снятия брекетов.",
+          "tk": "Breketler aýrylandan soň dişleri göni saklaýar."
+        }
+      }
+    ]
+  }
+}

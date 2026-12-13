@@ -1,0 +1,118 @@
+"""Health of one installation, for the doctor's provider and the future central monitoring panel.
+
+- report(): a JSON-friendly dict (also served at GET /health and printed by `python -m bot health`)
+- serve(): a tiny HTTP endpoint on the bot's event loop (HEALTH_PORT), no extra dependencies
+- heartbeat(): POST the report to MONITOR_URL every few minutes, so the panel notices when an installation goes quiet
+"""
+from __future__ import annotations
+
+import asyncio
+import collections
+import json
+import logging
+import os
+import time
+from datetime import datetime
+
+from .. import __version__
+from .engine import Engine
+
+log = logging.getLogger("dental-bot")
+TICK_LATE_SECONDS = 5 * 60   # the reminder job runs every minute; 5 minutes of silence means it is stuck
+
+
+class ErrorLog(logging.Handler):
+    """Keeps the last warnings/errors in memory for the report."""
+
+    def __init__(self, size: int = 20):
+        super().__init__(level=logging.WARNING)
+        self.items: collections.deque = collections.deque(maxlen=size)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.items.append({"at": datetime.fromtimestamp(record.created).isoformat(timespec="seconds"),
+                           "level": record.levelname, "message": record.getMessage()[:300]})
+
+
+class Health:
+    def __init__(self, engine: Engine, instance_id: str | None = None, jobs_expected: bool = True):
+        self.engine = engine
+        self.instance_id = instance_id or os.getenv("INSTANCE_ID") or engine.c.get("instance_id") or "unnamed"
+        self.started = time.monotonic()
+        self.jobs_expected = jobs_expected
+        self.errors = ErrorLog()
+        logging.getLogger("dental-bot").addHandler(self.errors)
+
+    def report(self) -> dict:
+        e = self.engine
+        now = e.now()
+        problems = []
+        try:
+            db_ok = e.db.ping()
+        except Exception as ex:  # a broken database is the one thing that must show up here
+            db_ok = False
+            problems.append(f"database: {ex}")
+        overdue = 0
+        if db_ok:
+            overdue = e.db.overdue_reminders(now, e.c["booking"].get("reminder_hours", []))
+            if overdue:
+                problems.append(f"{overdue} reminder(s) overdue")
+        tick_age = None
+        if e.last_tick_at is not None:
+            tick_age = int((datetime.now(e.tz) - e.last_tick_at).total_seconds())
+        if self.jobs_expected and (tick_age is None and time.monotonic() - self.started > TICK_LATE_SECONDS
+                                   or tick_age is not None and tick_age > TICK_LATE_SECONDS):
+            problems.append("background job (reminders) is not running")
+        status = "down" if not db_ok else ("degraded" if problems else "ok")
+        return {
+            "status": status,
+            "problems": problems,
+            "instance_id": self.instance_id,
+            "version": __version__,
+            "plan": e.c.get("plan", "standard"),
+            "features": sorted(f for f, on in (e.c.get("features") or {}).items() if on),
+            "doctor": e.c.get("name"),
+            "uptime_seconds": int(time.monotonic() - self.started),
+            "database": db_ok,
+            "last_tick_seconds_ago": tick_age,
+            "overdue_reminders": overdue,
+            "bookings_today": len(e.db.day_schedule(now.date())) if db_ok else None,
+            "recent_errors": list(self.errors.items)[-5:],
+            "time": now.isoformat(timespec="minutes"),
+        }
+
+    # ---------- GET /health ----------
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            line = (await asyncio.wait_for(reader.readline(), 5)).decode("latin-1")
+            while (await asyncio.wait_for(reader.readline(), 5)) not in (b"\r\n", b"\n", b""):
+                pass   # skip headers
+            path = line.split(" ")[1] if line.count(" ") >= 2 else "/"
+            if path.split("?")[0] != "/health":
+                body, code = b'{"error": "not found"}', "404 Not Found"
+            else:
+                r = self.report()
+                body, code = json.dumps(r).encode(), ("200 OK" if r["status"] == "ok" else "503 Service Unavailable")
+            writer.write(f"HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                         f"Cache-Control: no-store\r\nConnection: close\r\n\r\n".encode() + body)
+            await writer.drain()
+        except Exception as ex:
+            log.debug("health request failed: %s", ex)
+        finally:
+            writer.close()
+
+    async def serve(self, host: str, port: int) -> asyncio.base_events.Server:
+        server = await asyncio.start_server(self._handle, host, port)
+        log.info("Health check on http://%s:%s/health", host, port)
+        return server
+
+    # ---------- heartbeat to the central panel ----------
+    async def heartbeat(self, url: str, token: str | None = None) -> bool:
+        import httpx  # installed with python-telegram-bot
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.post(url, json=self.report(), headers=headers)
+            return resp.status_code < 300
+        except Exception as ex:
+            log.warning("Heartbeat to monitor failed: %s", ex)
+            return False

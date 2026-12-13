@@ -1,6 +1,8 @@
-"""Load and validate the clinic configuration (config/clinic.json).
+"""Load and validate the doctor's configuration (config/clinic.json).
 
-The same JSON file drives the website and the bot, so a new clinic only edits one file."""
+One dentist = one site + one bot. The config names a specialty preset (presets/<profession>/<specialty>.json) that
+brings default services, symptoms, FAQ and texts; anything the doctor sets in the config overrides the preset.
+The same resolved config drives the website and the bot."""
 from __future__ import annotations
 
 import json
@@ -11,6 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parent.parent
+PRESETS = ROOT / "presets"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -27,8 +30,51 @@ def load_clinic(path: str | os.PathLike | None = None) -> dict:
         raise ConfigError(f"Config file not found: {p}") from e
     except json.JSONDecodeError as e:
         raise ConfigError(f"{p} is not valid JSON: {e}") from e
+    data = resolve(data)
     validate(data)
     return data
+
+
+def list_specialties(profession: str = "dental") -> list[str]:
+    folder = PRESETS / profession
+    return sorted(f.stem for f in folder.glob("*.json") if not f.stem.startswith("_")) if folder.is_dir() else []
+
+
+def load_preset(profession: str, specialty: str) -> dict:
+    if not re.match(r"^[a-z0-9_-]+$", profession or "") or not re.match(r"^[a-z0-9_-]+$", specialty or ""):
+        raise ConfigError("profession and specialty must be simple ids like 'dental' and 'orthodontist'")
+    f = PRESETS / profession / f"{specialty}.json"
+    if not f.is_file():
+        raise ConfigError(f"Unknown specialty '{specialty}' for '{profession}'. Available: {', '.join(list_specialties(profession))}")
+    preset = json.loads(f.read_text(encoding="utf-8"))
+    common = PRESETS / profession / "_common.json"
+    preset["_common"] = json.loads(common.read_text(encoding="utf-8")) if common.is_file() else {}
+    return preset
+
+
+def resolve(raw: dict) -> dict:
+    """Fill everything the doctor did not set from the specialty preset and the plan. Returns a new dict."""
+    from .core.plans import PLANS, resolve_features
+    c = dict(raw)
+    plan = c.setdefault("plan", "standard")
+    if plan in PLANS and isinstance(c.get("features", {}), dict):
+        c["features"] = resolve_features(plan, c.get("features"))
+    if "specialty" not in c:
+        return c  # fully manual config
+    profession = c.setdefault("profession", "dental")
+    preset = load_preset(profession, c["specialty"])
+    for key in ["services", "symptoms", "tagline", "subtitle", "journey"]:
+        if key not in c and key in preset:
+            c[key] = preset[key]
+    if "faq" not in c:
+        c["faq"] = preset.get("faq", []) + preset["_common"].get("faq", [])
+    doctor = dict(c.get("doctor") or {})
+    doctor.setdefault("title", preset.get("title"))
+    c["doctor"] = doctor
+    c.setdefault("theme", preset.get("theme", "clinical"))
+    if "name" not in c and isinstance(doctor.get("name"), dict):
+        c["name"] = text(doctor["name"], c.get("default_language", "en"))
+    return c
 
 
 def text(obj: dict | str, lang: str, fallback: str = "en") -> str:
@@ -54,7 +100,7 @@ def _hm_to_min(s: str, where: str) -> int:
 
 
 def validate(c: dict) -> None:
-    for key in ["name", "languages", "default_language", "timezone", "booking", "hours", "services", "doctors"]:
+    for key in ["name", "languages", "default_language", "timezone", "booking", "hours", "services", "doctor"]:
         if key not in c:
             raise ConfigError(f"Missing required key: {key}")
     langs = c["languages"]
@@ -109,24 +155,30 @@ def validate(c: dict) -> None:
         _need_langs(s.get("name"), langs, f"service {sid}.name")
         _need_langs(s.get("description"), langs, f"service {sid}.description")
 
-    dids = set()
-    if not c["doctors"]:
-        raise ConfigError("doctors must not be empty")
-    for d in c["doctors"]:
-        did = d.get("id")
-        if not did or not re.match(r"^[a-z0-9_-]{1,24}$", did):
-            raise ConfigError(f"doctor id '{did}' must be 1-24 chars: a-z, 0-9, _ or -")
-        if did in dids:
-            raise ConfigError(f"duplicate doctor id: {did}")
-        dids.add(did)
-        _need_langs(d.get("name"), langs, f"doctor {did}.name")
-        _need_langs(d.get("role"), langs, f"doctor {did}.role")
-        unknown = [x for x in d.get("services", []) if x not in ids]
-        if unknown or not d.get("services"):
-            raise ConfigError(f"doctor {did}: services must list existing service ids (unknown: {unknown})")
-    for sid in ids:
-        if not any(sid in d["services"] for d in c["doctors"]):
-            raise ConfigError(f"service {sid} has no doctor who provides it")
+    from .core.plans import FEATURES, PLANS
+    if c.get("plan", "standard") not in PLANS:
+        raise ConfigError(f"plan must be one of {', '.join(PLANS)}")
+    feats = c.get("features", {})
+    if not isinstance(feats, dict) or any(k not in FEATURES or not isinstance(v, bool) for k, v in feats.items()):
+        unknown = [k for k in (feats if isinstance(feats, dict) else {}) if k not in FEATURES]
+        raise ConfigError(f"features must map known feature names to true/false (unknown: {unknown})")
+    d = c["doctor"]
+    if not isinstance(d, dict):
+        raise ConfigError("doctor must be an object with name, title, bio ...")
+    _need_langs(d.get("name"), langs, "doctor.name")
+    _need_langs(d.get("title"), langs, "doctor.title")
+    if "bio" in d:
+        _need_langs(d["bio"], langs, "doctor.bio")
+    since = d.get("practising_since")
+    if since is not None and not (isinstance(since, int) and 1950 <= since <= date.today().year):
+        raise ConfigError("doctor.practising_since must be a year, e.g. 2013")
+    for i, e in enumerate(d.get("education", [])):
+        if not isinstance(e.get("year"), int):
+            raise ConfigError(f"doctor.education[{i}].year must be a year")
+        _need_langs(e.get("text"), langs, f"doctor.education[{i}].text")
+    for key in ["photo", "video"]:
+        if d.get(key) is not None and not isinstance(d[key], str):
+            raise ConfigError(f"doctor.{key} must be a file path or URL")
 
     cur = c.get("currency")
     if not isinstance(cur, dict) or not cur.get("base"):
@@ -176,6 +228,14 @@ def validate(c: dict) -> None:
     for key in ["tagline", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)
+    j = c.get("journey")
+    if j is not None:
+        if not isinstance(j, dict) or not isinstance(j.get("steps"), list) or not 1 <= len(j["steps"]) <= 5:
+            raise ConfigError("journey needs a title and 1-5 steps")
+        _need_langs(j.get("title"), langs, "journey.title")
+        for i, st in enumerate(j["steps"]):
+            _need_langs(st.get("title"), langs, f"journey.steps[{i}].title")
+            _need_langs(st.get("text"), langs, f"journey.steps[{i}].text")
     for i, f in enumerate(c.get("faq", [])):
         _need_langs(f.get("q"), langs, f"faq[{i}].q")
         _need_langs(f.get("a"), langs, f"faq[{i}].a")

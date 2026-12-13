@@ -1,0 +1,67 @@
+/* Design tokens. Components use only these variables. Themes override colours per specialty
+   (clinical: general/orthodontist, calm: implantologist/surgeon, playful: pediatric). All text pairs meet WCAG AA. */
+@font-face { font-family: "Onest"; src: url("fonts/onest-latin.woff2") format("woff2"); font-weight: 400 800; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Onest"; src: url("fonts/onest-latin-ext.woff2") format("woff2"); font-weight: 400 800; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C4, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Onest"; src: url("fonts/onest-cyrillic.woff2") format("woff2"); font-weight: 400 800; font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+
+:root {
+  /* colour: clinical (default) */
+  --c-bg: #F7F9FA;        /* enamel */
+  --c-surface: #FFFFFF;
+  --c-ink: #17202B;
+  --c-muted: #5B6878;     /* slate */
+  --c-primary: #0E7C74;   /* rinse */
+  --c-primary-strong: #0A5F59;
+  --c-primary-soft: #E3F1EF;
+  --c-on-primary: #FFFFFF;
+  --c-accent: #B84A62;    /* gum: illustration only */
+  --c-line: #DDE4E9;
+  --c-control: #6B7787;   /* borders of controls, ≥ 3:1 */
+  --c-danger: #B42318;
+  --c-danger-soft: #FEF3F2;
+  --c-ok: #067647;
+  --c-warn: #B54708;
+  --c-note-bg: #FFFAEB;   /* demo banner */
+  --c-note-ink: #93370D;
+
+  /* type */
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --fs-sm: 0.9375rem;
+  --fs-body: 1.0625rem;
+  --fs-lead: 1.1875rem;
+  --fs-h3: 1.125rem;
+  --fs-h2: clamp(1.625rem, 3.4vw, 2.25rem);
+  --fs-h1: clamp(2.125rem, 6vw, 3.75rem);
+  --lh-tight: 1.08;
+  --lh-body: 1.6;
+  --fw-regular: 400;
+  --fw-medium: 560;
+  --fw-bold: 720;
+
+  /* space (4px base) */
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem; --s-7: 3rem; --s-8: 4.5rem;
+
+  /* shape and depth */
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-pill: 999px;
+  --shadow: 0 10px 30px rgba(23, 32, 43, 0.08);
+  --border: 1px solid var(--c-line);
+  --target: 44px;          /* touch target */
+  --wrap: 1120px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);          /* strong ease-out: entering, feedback */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);  /* strong ease-in-out: things moving on screen */
+  --dur: 180ms;
+  --actionbar-h: 76px;     /* mobile bottom bar */
+}
+[data-theme="calm"] {
+  --c-bg: #F3F5F7; --c-ink: #1A2330; --c-muted: #566273; --c-primary: #24527A; --c-primary-strong: #1A3D5C;
+  --c-primary-soft: #E4ECF4; --c-accent: #9C5A66; --c-line: #DAE0E6;
+}
+[data-theme="playful"] {
+  --c-bg: #F4F9FF; --c-ink: #1C2A3A; --c-muted: #4E5D6F; --c-primary: #2D63C8; --c-primary-strong: #1F4C9F;
+  --c-primary-soft: #E3EDFC; --c-accent: #D9577A; --c-line: #D8E3F0; --r-md: 20px;
+}
