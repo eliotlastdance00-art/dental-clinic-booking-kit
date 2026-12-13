@@ -49,8 +49,7 @@ class SettingsStore:
         resolved = resolve(candidate)
         validate(resolved)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.is_file():
-            self._archive(now or datetime.now())
+        self._archive(now or datetime.now())     # the very first save archives the template, so it can be undone too
         self._atomic_write(self.path, candidate)
         if self.on_saved:
             self.on_saved(resolved)
@@ -76,7 +75,8 @@ class SettingsStore:
     def _archive(self, now: datetime) -> None:
         self.history.mkdir(exist_ok=True)
         name = now.strftime("%Y%m%d-%H%M%S-%f") + ".json"
-        (self.history / name).write_bytes(self.path.read_bytes())
+        source = self.path if self.path.is_file() else self.template
+        (self.history / name).write_bytes(source.read_bytes())
         for old in self.versions()[HISTORY_KEEP:]:
             old.unlink()
 

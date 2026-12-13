@@ -141,6 +141,23 @@ scripts/build_site.sh  resolves the config, copies the site and pre-renders it i
 tests/                 pytest suite; tests/js: node --test for the website
 ```
 
+## Admin panel for the doctor
+
+The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
+
+- **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password).
+- **Pages:** profile, contacts, hours, services and prices, specialty and look (colours, languages, panel language), exchange rates, photo and video.
+- **Saving:** every save is checked with the same rules as the bot. Bad input is shown next to the field and never saved. The last 20 versions are kept and **Undo** brings the previous one back.
+- **Live changes:** the bot and the website use new settings right away, without a restart.
+- **Security:** one-time hashed login tokens, `HttpOnly` + `SameSite=Strict` cookie (`Secure` behind https), CSRF tokens, strict Content-Security-Policy, uploads checked by content (photo ≤ 2 MB, video ≤ 30 MB).
+
+```bash
+WEB_PORT=8080 python -m bot   # bot + website + admin panel
+python -m bot web             # website + admin panel only, prints a login link (useful before the bot exists)
+```
+
+<p><img src="docs/screenshots/admin-hours-tk.png" alt="Admin panel in Turkmen: opening hours" width="30%"> <img src="docs/screenshots/admin-services.png" alt="Admin panel: services and prices" width="30%"></p>
+
 ## Plans
 
 Each installation has a `plan` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"whatsapp": false}`.

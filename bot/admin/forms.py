@@ -79,8 +79,8 @@ def apply_profile(raw: dict, form: Form) -> tuple[dict, dict]:
     else:
         doctor.pop("practising_since", None)
     education = []
-    years = form.getall("edu_year")
-    texts = {lang: form.getall(f"edu_text_{lang}") for lang in langs}
+    years = form.getall("edu_year", [])
+    texts = {lang: form.getall(f"edu_text_{lang}", []) for lang in langs}
     for i, y in enumerate(years):
         y = str(y).strip()
         row = {lang: " ".join(str(texts[lang][i] if i < len(texts[lang]) else "").split())[:MAX_TEXT] for lang in langs}
@@ -158,15 +158,18 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
         c.pop("services", None)              # back to the specialty preset
         return c, errors
     by_id = {s["id"]: s for s in current_services}
-    remove = set(form.getall("remove"))
+    remove = set(form.getall("remove", []))
     out = []
-    ids, prices, durations = form.getall("service_id"), form.getall("price"), form.getall("duration")
-    names = {lang: form.getall(f"name_{lang}") for lang in langs}
-    descs = {lang: form.getall(f"desc_{lang}") for lang in langs}
+    ids, prices, durations = form.getall("service_id", []), form.getall("price", []), form.getall("duration", [])
+    names = {lang: form.getall(f"name_{lang}", []) for lang in langs}
+    descs = {lang: form.getall(f"desc_{lang}", []) for lang in langs}
     for i, sid in enumerate(ids):
         sid = str(sid).strip().lower()
         if sid in remove:
             continue
+        price_raw = str(prices[i]).strip() if i < len(prices) else ""
+        if not sid and not price_raw and not any(str(names[lang][i] if i < len(names[lang]) else "").strip() for lang in langs):
+            continue                         # the empty "new service" row
         base = copy.deepcopy(by_id.get(sid, {}))
         pick = lambda col, lang: " ".join(str(col[lang][i] if i < len(col[lang]) else "").split())[:MAX_TEXT]  # noqa: E731
         name = {lang: pick(names, lang) for lang in langs}
@@ -223,7 +226,7 @@ def apply_appearance(raw: dict, form: Form, available_languages: list[str]) -> t
             errors["theme"] = "choice"
         else:
             c["theme"] = theme
-    langs = [x for x in form.getall("languages") if x in available_languages]
+    langs = [x for x in form.getall("languages", []) if x in available_languages]
     if not langs:
         errors["languages"] = "required"
     else:
@@ -233,8 +236,12 @@ def apply_appearance(raw: dict, form: Form, available_languages: list[str]) -> t
         else:
             c["languages"] = langs
             c["default_language"] = default
-            if c.get("owner_language") not in langs:
-                c["owner_language"] = default
+            chosen = _text(form, "owner_language")
+            if chosen and chosen not in langs:
+                errors["owner_language"] = "choice"          # the doctor picked a language the site no longer has
+            else:
+                current = chosen or c.get("owner_language")
+                c["owner_language"] = current if current in langs else default
     return c, errors
 
 

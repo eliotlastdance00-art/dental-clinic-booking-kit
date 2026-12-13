@@ -1,0 +1,236 @@
+"""Admin pages as pure functions: data in, escaped HTML out (no framework, no I/O).
+
+Every page gets `t` (admin texts in the doctor's language), `csrf` and a `get(name, default)` reader for field
+values, so a page re-rendered after a validation error shows what the doctor typed, with the errors next to it."""
+from __future__ import annotations
+
+from html import escape as _escape
+from typing import Callable
+
+from ..config import DAYS, list_specialties, load_preset
+from ..admin.forms import THEMES
+
+def e(value) -> str:
+    """Escape any value (numbers included) for HTML text and attributes."""
+    return _escape(str(value))
+
+
+Get = Callable[[str, str], str]
+Errors = dict[str, str]
+
+CSS = """
+:root{--bg:#F7F9FA;--surface:#fff;--ink:#17202B;--muted:#5B6878;--primary:#0E7C74;--primary-strong:#0A5F59;--line:#DDE4E9;
+--control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:12px;--s:16px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top__row{display:flex;align-items:center;gap:12px;max-width:880px;margin:0 auto;padding:10px var(--s)}
+.top__name{font-weight:700;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav{display:flex;gap:6px;overflow-x:auto;max-width:880px;margin:0 auto;padding:0 var(--s) 10px;scrollbar-width:none}
+.nav a{flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:15px;white-space:nowrap}
+.nav a[aria-current=page]{background:var(--primary);border-color:var(--primary);color:#fff}
+main{max-width:880px;margin:0 auto;padding:var(--s)}
+h1{font-size:26px;margin:8px 0 16px}h2{font-size:19px;margin:24px 0 8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--s);margin-bottom:var(--s)}
+.flash{padding:12px var(--s);border-radius:var(--r);margin-bottom:var(--s);font-weight:600}
+.flash--ok{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}
+.field{display:grid;gap:4px;margin-bottom:14px}.field label,.legend{font-weight:600;font-size:15px}
+.hint{color:var(--muted);font-size:14px}.err{color:var(--danger);font-size:14px;font-weight:600}
+input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],select,textarea{width:100%;min-height:44px;padding:8px 10px;
+border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:84px}
+[aria-invalid=true]{border-color:var(--danger);border-width:2px}
+.langs{display:grid;gap:8px}.langs .lang{display:grid;grid-template-columns:2.5em 1fr;gap:8px;align-items:start}.lang span{padding-top:10px;color:var(--muted);font-weight:600}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row3{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid transparent;
+font:600 17px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--primary{background:var(--primary);color:#fff}.btn--secondary{background:#fff;color:var(--ink);border-color:var(--control)}
+.btn--small{min-height:40px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.sticky{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line)}
+details.svc{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px}
+details.svc summary{display:flex;justify-content:space-between;gap:10px;padding:12px var(--s);cursor:pointer;font-weight:600;min-height:48px;align-items:center}
+details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-items:center;min-height:44px}.check input{width:20px;height:20px}
+.hours td,.hours th{padding:6px 4px;text-align:left}.hours{width:100%;border-collapse:collapse}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+"""
+
+SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media"]
+
+
+def _attr_err(name: str, errors: Errors) -> str:
+    return f' aria-invalid="true" aria-describedby="err-{e(name)}"' if name in errors else ""
+
+
+def _err(name: str, errors: Errors, t) -> str:
+    return f'<span class="err" id="err-{e(name)}">{e(t("err_" + errors[name]))}</span>' if name in errors else ""
+
+
+def field(t, name: str, label: str, value: str, errors: Errors, kind: str = "text", hint: str | None = None, extra: str = "") -> str:
+    tag = (f'<textarea id="{e(name)}" name="{e(name)}"{_attr_err(name, errors)}{extra}>{e(value)}</textarea>' if kind == "textarea"
+           else f'<input type="{kind}" id="{e(name)}" name="{e(name)}" value="{e(value)}"{_attr_err(name, errors)}{extra}>')
+    return (f'<div class="field"><label for="{e(name)}">{e(label)}</label>{tag}'
+            f'{f"<span class=hint>{e(hint)}</span>" if hint else ""}{_err(name, errors, t)}</div>')
+
+
+def tri(t, prefix: str, label: str, langs: list[str], get: Get, errors: Errors, textarea: bool = False, hint: str | None = None) -> str:
+    rows = []
+    for lang in langs:
+        name = f"{prefix}_{lang}"
+        tag = (f'<textarea id="{name}" name="{name}"{_attr_err(name, errors)}>{e(get(name, ""))}</textarea>' if textarea
+               else f'<input type="text" id="{name}" name="{name}" value="{e(get(name, ""))}"{_attr_err(name, errors)}>')
+        rows.append(f'<div class="lang"><span>{lang.upper()}</span><div>{tag}{_err(name, errors, t)}</div></div>')
+    return (f'<fieldset class="field" style="border:0;padding:0;margin:0 0 14px"><legend class="legend">{e(label)}</legend>'
+            f'<div class="langs">{"".join(rows)}</div>{f"<span class=hint>{e(hint)}</span>" if hint else ""}</fieldset>')
+
+
+def form(action: str, csrf: str, body: str, t, multipart: bool = False, submit: str | None = None) -> str:
+    enc = ' enctype="multipart/form-data"' if multipart else ""
+    return (f'<form method="post" action="{e(action)}"{enc}><input type="hidden" name="csrf" value="{e(csrf)}">{body}'
+            f'<div class="sticky"><button class="btn btn--primary" type="submit">{e(submit or t("save"))}</button></div></form>')
+
+
+def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en") -> str:
+    nav = "".join(f'<a href="/admin/{"" if s == "dashboard" else s}"{" aria-current=page" if s == active else ""}>{e(t("nav_" + s))}</a>'
+                  for s in SECTIONS)
+    msg = f'<div class="flash flash--{flash[0]}" role="status">{e(flash[1])}</div>' if flash else ""
+    return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{e(t("title"))}: {e(t("nav_" + active))}</title><style>{CSS}</style></head><body>
+<header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span>
+<a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>
+<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div>
+<nav class="nav" aria-label="{e(t("title"))}">{nav}</nav></header>
+<main><h1>{e(t("nav_" + active))}</h1>{msg}{body}</main></body></html>"""
+
+
+def message_page(t, text: str, lang: str = "en") -> str:
+    return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{e(t("title"))}</title><style>{CSS}</style></head><body><main><div class="card"><p>{e(text)}</p></div></main></body></html>"""
+
+
+# ---------- pages ----------
+def dashboard(t, *, plan: str, health: dict | None, versions: int, csrf: str) -> str:
+    stats = [(t("plan_label"), plan.capitalize())]
+    if health:
+        stats += [(t("status_label"), health.get("status", "?")), (t("bookings_today"), str(health.get("bookings_today", "–")))]
+    stats.append((t("versions"), str(versions)))
+    cards = "".join(f'<div class="stat"><span class="hint">{e(k)}</span><b>{e(v)}</b></div>' for k, v in stats)
+    undo = (f'<form method="post" action="/admin/undo"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            f'<button class="btn btn--secondary" {"disabled" if not versions else ""}>{e(t("undo"))}</button></form>')
+    return f'<div class="stats">{cards}</div><div class="actions">{undo}</div>'
+
+
+def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors: Errors, csrf: str) -> str:
+    years = getall("edu_year") + [""]
+    texts = {lang: getall(f"edu_text_{lang}") + [""] for lang in langs}
+    edu = []
+    for i, y in enumerate(years):
+        cells = "".join(f'<div class="lang"><span>{lang.upper()}</span><input type="text" name="edu_text_{lang}" '
+                        f'value="{e(texts[lang][i] if i < len(texts[lang]) else "")}" aria-label="{e(t("edu_text"))} {lang}"></div>' for lang in langs)
+        edu.append(f'<div class="card"><div class="field"><label>{e(t("edu_year"))}<input type="number" name="edu_year" value="{e(y)}" '
+                   f'min="1950" max="2100"{_attr_err(f"edu_year_{i}", errors)}></label>{_err(f"edu_year_{i}", errors, t)}</div>'
+                   f'<div class="langs">{cells}</div>{_err(f"edu_text_{i}", errors, t)}</div>')
+    body = (tri(t, "name", t("name"), langs, get, errors)
+            + tri(t, "title", t("title_field"), langs, get, errors, hint=t("title_hint"))
+            + field(t, "since", t("since"), get("since", ""), errors, kind="number", extra=' min="1950" max="2100"')
+            + tri(t, "bio", t("bio"), langs, get, errors, textarea=True)
+            + f'<h2>{e(t("education"))}</h2>{"".join(edu)}')
+    return form("/admin/profile", csrf, body, t)
+
+
+def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str) -> str:
+    body = (field(t, "phone", t("phone"), get("phone", ""), errors, kind="tel")
+            + tri(t, "address", t("address"), langs, get, errors)
+            + field(t, "map_url", t("map_url"), get("map_url", ""), errors, kind="url")
+            + field(t, "telegram_bot_username", t("bot_username"), get("telegram_bot_username", ""), errors, hint=t("bot_hint")))
+    return form("/admin/contacts", csrf, body, t)
+
+
+def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str) -> str:
+    rows = []
+    for i, d in enumerate(DAYS):
+        closed = get(f"{d}_closed", "")
+        rows.append(f'<tr><th scope="row">{e(weekdays[i])}</th>'
+                    f'<td><input type="time" name="{d}_open" value="{e(get(f"{d}_open", ""))}" aria-label="{e(weekdays[i])} {e(t("open"))}"{_attr_err(f"{d}_open", errors)}></td>'
+                    f'<td><input type="time" name="{d}_close" value="{e(get(f"{d}_close", ""))}" aria-label="{e(weekdays[i])} {e(t("close"))}"></td>'
+                    f'<td><label class="check"><input type="checkbox" name="{d}_closed"{" checked" if closed else ""}>{e(t("closed_day"))}</label>'
+                    f'{_err(f"{d}_open", errors, t)}</td></tr>')
+    body = (f'<table class="hours"><thead><tr><th></th><th>{e(t("open"))}</th><th>{e(t("close"))}</th><th></th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+            f'<h2>{e(t("break_title"))}</h2><div class="row">'
+            + field(t, "break_start", t("break_start"), get("break_start", ""), errors, kind="time")
+            + field(t, "break_end", t("break_end"), get("break_end", ""), errors, kind="time") + "</div>")
+    return form("/admin/hours", csrf, body, t)
+
+
+def services(t, langs: list[str], rows: list[dict], base_currency: str, errors: Errors, csrf: str) -> str:
+    """rows: [{id, price, duration, name: {lang}, description: {lang}, open: bool}] (+ one empty row is added)."""
+    out = []
+    for i, r in enumerate(rows + [{"id": "", "price": "", "duration": "30", "name": {}, "description": {}}]):
+        new = not r["id"]
+        row_errors = [k for k in errors if k.endswith(f"_{i}")]
+        names = "".join(f'<div class="lang"><span>{lang.upper()}</span><input type="text" name="name_{lang}" value="{e(r["name"].get(lang, ""))}" '
+                        f'aria-label="{e(t("service_name"))} {lang}"></div>' for lang in langs)
+        descs = "".join(f'<div class="lang"><span>{lang.upper()}</span><textarea name="desc_{lang}" aria-label="{e(t("description"))} {lang}">'
+                        f'{e(r["description"].get(lang, ""))}</textarea></div>' for lang in langs)
+        title = t("add_service") if new else f'{r["name"].get(langs[0], r["id"])} · {r["price"]} {base_currency}'
+        out.append(
+            f'<details class="svc"{" open" if row_errors or r.get("open") else ""}><summary>{e(title)}</summary><div>'
+            f'<div class="row3"><label class="field">{e(t("service_id"))}<input type="text" name="service_id" value="{e(r["id"])}"'
+            f'{_attr_err(f"service_id_{i}", errors)}></label>'
+            f'<label class="field">{e(t("price"))} ({e(base_currency)})<input type="text" inputmode="decimal" name="price" value="{e(r["price"])}"'
+            f'{_attr_err(f"price_{i}", errors)}></label>'
+            f'<label class="field">{e(t("duration"))}<input type="number" step="5" min="5" max="600" name="duration" value="{e(r["duration"])}"'
+            f'{_attr_err(f"duration_{i}", errors)}></label></div>'
+            + "".join(_err(k, errors, t) for k in row_errors)
+            + f'<p class="legend">{e(t("service_name"))}</p><div class="langs">{names}</div>'
+            f'<p class="legend">{e(t("description"))}</p><div class="langs">{descs}</div>'
+            + ("" if new else f'<label class="check"><input type="checkbox" name="remove" value="{e(r["id"])}">{e(t("remove"))}</label>')
+            + "</div></details>")
+    reset = (f'<form method="post" action="/admin/services"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="reset" value="1">'
+             f'<p class="hint">{e(t("reset_hint"))}</p><button class="btn btn--secondary btn--small">{e(t("reset_services"))}</button></form>')
+    return form("/admin/services", csrf, "".join(out), t) + f'<div class="card">{reset}</div>'
+
+
+def appearance(t, *, profession: str, specialty: str, theme: str, langs: list[str], available: list[str],
+               default_language: str, names: dict[str, str], owner_lang: str, errors: Errors, csrf: str) -> str:
+    owners = "".join(f'<option value="{e(l)}"{" selected" if l == owner_lang else ""}>{e(names.get(l, l))}</option>' for l in available)
+    specs = "".join(f'<option value="{e(s)}"{" selected" if s == specialty else ""}>{e(load_preset(profession, s)["title"].get(owner_lang, s))}</option>'
+                    for s in list_specialties(profession))
+    themes = "".join(f'<label class="check"><input type="radio" name="theme" value="{th}"{" checked" if th == theme else ""}>{e(t("theme_" + th))}</label>'
+                     for th in THEMES)
+    lang_boxes = "".join(f'<label class="check"><input type="checkbox" name="languages" value="{e(l)}"{" checked" if l in langs else ""}>{e(names.get(l, l))}</label>'
+                         for l in available)
+    defaults = "".join(f'<option value="{e(l)}"{" selected" if l == default_language else ""}>{e(names.get(l, l))}</option>' for l in available)
+    body = (f'<div class="field"><label for="specialty">{e(t("specialty"))}</label><select id="specialty" name="specialty"{_attr_err("specialty", errors)}>{specs}</select>'
+            f'<span class="hint">{e(t("specialty_hint"))}</span>{_err("specialty", errors, t)}</div>'
+            f'<fieldset class="field" style="border:0;padding:0"><legend class="legend">{e(t("theme"))}</legend>{themes}{_err("theme", errors, t)}</fieldset>'
+            f'<fieldset class="field" style="border:0;padding:0"><legend class="legend">{e(t("languages"))}</legend>{lang_boxes}{_err("languages", errors, t)}</fieldset>'
+            f'<div class="field"><label for="default_language">{e(t("default_language"))}</label><select id="default_language" name="default_language">{defaults}</select>'
+            f'{_err("default_language", errors, t)}</div>'
+            f'<div class="field"><label for="owner_language">{e(t("owner_language"))}</label><select id="owner_language" name="owner_language">{owners}</select>'
+            f'{_err("owner_language", errors, t)}</div>')
+    return form("/admin/appearance", csrf, body, t)
+
+
+def prices(t, *, base: str, codes: list[str], get: Get, errors: Errors, csrf: str) -> str:
+    body = f'<p class="hint">{e(t("rates_title").replace("{base}", base))}</p>' + "".join(
+        field(t, f"rate_{c}", t("rate_hint").replace("{base}", base).replace("{code}", c), get(f"rate_{c}", ""), errors,
+              extra=' inputmode="decimal"') for c in codes)
+    return form("/admin/prices", csrf, body, t)
+
+
+def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str) -> str:
+    def block(kind: str, current: str | None, accept: str) -> str:
+        preview = ""
+        if current and kind == "photo":
+            preview = f'<img class="preview" src="/{e(current)}" alt="">'
+        elif current:
+            preview = f'<p class="hint">{e(current)}</p>'
+        remove = (f'<form method="post" action="/admin/media/remove"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                  f'<input type="hidden" name="kind" value="{kind}"><button class="btn btn--secondary btn--small">{e(t("remove_media"))}</button></form>'
+                  if current else "")
+        upload = form(f"/admin/media/{kind}", csrf,
+                      f'<div class="field"><label for="file-{kind}">{e(t(kind))}</label><input type="file" id="file-{kind}" name="file" accept="{accept}" required'
+                      f'{_attr_err(kind, errors)}><span class="hint">{e(t(kind + "_hint"))}</span>{_err(kind, errors, t)}</div>',
+                      t, multipart=True, submit=t("upload"))
+        return f'<div class="card">{preview}{upload}{remove}</div>'
+    return block("photo", photo, "image/jpeg,image/png,image/webp") + block("video", video, "video/mp4")

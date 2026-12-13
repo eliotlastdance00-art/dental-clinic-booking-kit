@@ -29,7 +29,7 @@ def test_first_save_copies_template_then_history_and_undo(store):
     st.save(raw, now=datetime(2030, 1, 1, 10))
     raw["phone"] = "+993 61 222222"
     st.save(raw, now=datetime(2030, 1, 1, 11))
-    assert st.load_raw()["phone"] == "+993 61 222222" and len(st.versions()) == 1 and len(saved) == 2
+    assert st.load_raw()["phone"] == "+993 61 222222" and len(st.versions()) == 2 and len(saved) == 2   # template + 1st
     st.undo()
     assert st.load_raw()["phone"] == "+993 61 111111" and saved[-1]["phone"] == "+993 61 111111"
 
@@ -150,6 +150,10 @@ def test_changing_specialty_brings_its_defaults(store):
     assert not errors and raw["specialty"] == "pediatric" and raw["languages"] == ["tk", "ru"] and raw["owner_language"] == "tk"
     c = st.save(raw)
     assert c["theme"] == "playful" and c["doctor"]["title"]["en"] == "Pediatric dentist" and c["services"][0]["id"] == "first_visit"
+    raw2, errors = apply_appearance(TEMPLATE, SimpleForm({"specialty": "orthodontist", "languages": ["en", "tk"], "owner_language": "tk"}), LANGS)
+    assert not errors and raw2["owner_language"] == "tk"                  # the doctor reads the panel in Turkmen
+    _, errors = apply_appearance(TEMPLATE, SimpleForm({"specialty": "orthodontist", "languages": ["en"], "owner_language": "tk"}), LANGS)
+    assert errors == {"owner_language": "choice"}
     _, errors = apply_appearance(TEMPLATE, SimpleForm({"specialty": "astronaut", "theme": "neon", "languages": []}), LANGS)
     assert errors == {"specialty": "choice", "theme": "choice", "languages": "required"}
 
