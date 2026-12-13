@@ -1,12 +1,12 @@
 // Template: arranges the organisms. Receives a complete view model, renders the whole page body.
 import { esc } from "./html.js";
-import { about, actionBar, demoBanner, estimateBar, faq, footer, hero, heroStatus, hoursContact, services, siteHeader } from "./organisms.js";
+import { about, actionBar, demoBanner, estimateBar, faq, footer, hero, heroStatus, hoursContact, journey, services, siteHeader } from "./organisms.js";
 
 export const page = (vm) => [
   `<a class="skip" href="#main">${esc(vm.skip)}</a>`,
   demoBanner(vm.demo),
   siteHeader(vm.header),
-  `<main id="main">`, hero(vm.hero), about(vm.about), services(vm.services), hoursContact(vm.hours), faq(vm.faq), `</main>`,
+  `<main id="main">`, hero(vm.hero), about(vm.about), journey(vm.journey), services(vm.services), hoursContact(vm.hours), faq(vm.faq), `</main>`,
   footer(vm.footer),
   estimateBar(vm.estimate),
   actionBar(vm.actionBar),

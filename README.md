@@ -27,6 +27,8 @@ Patients find the doctor online, tap **Book**, and pick a free time in about 30 
 - **Services and prices** as expandable rows, prices in TMT, USD or EUR (the manat price stays visible), price estimate
 - **Live status** ("Open now, until 13:00", "Closed today (holiday). Opens Mon at 09:00") in the clinic's time zone, today highlighted, upcoming closures incl. Oraza and Gurban Bayram
 - **Book** opens the doctor's Telegram bot with the service selected; without a bot it calls the doctor
+- **"How treatment works"**: three steps from the specialty preset next to a scene that plays as you scroll: crooked teeth straighten (orthodontist), the implant sinks in and gets its crown (implantologist), a tooth smiles (pediatric), a clean shine (general, surgeon)
+- **Motion without JavaScript:** the tooth chart assembles once per visit (front teeth first), scenes are scroll-driven CSS (`animation-timeline: view()`), rows open smoothly where supported. Browsers without support and visitors with reduced motion see the finished state.
 - Three themes from the specialty (`clinical`, `calm`, `playful`), three languages, keyboard and screen-reader friendly, WCAG AA contrast
 
 **Built for slow mobile internet.** The page is rendered to HTML at build time with its CSS and data inlined, so text appears before any script runs and nothing waits on a second request. Budget, checked in CI: HTML ≤ 40 KB and JS ≤ 40 KB compressed (today about 16 KB and 15 KB), one self-hosted font of 16–34 KB per script, no third-party code, video only on tap.

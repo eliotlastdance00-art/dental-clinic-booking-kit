@@ -1,0 +1,54 @@
+/* Motion. Everything here is decoration on top of a complete, readable final state:
+   without support or with reduced motion, nothing is hidden and nothing moves. (Built with the `animate` skill.) */
+
+/* 1. Tooth chart assembles once per visit: front teeth first, a wave outwards. */
+@keyframes tooth-in { from { opacity: 0; transform: translateY(6px) scale(0.92); } }
+@keyframes fade-in { from { opacity: 0; } }
+.arch--intro .tooth-g { transform-box: fill-box; transform-origin: center;
+  animation: tooth-in 420ms var(--ease) both; animation-delay: calc(var(--i) * 45ms + 120ms); }
+.arch--intro .arch__gum { animation: fade-in 360ms var(--ease) both; }
+
+/* 2. Feedback: the newly selected tooth fades to the selection colour; the helper result eases in. */
+.tooth.is-selected { transition: fill var(--dur) var(--ease), stroke var(--dur) var(--ease); }
+@starting-style { .tooth.is-selected { fill: var(--c-surface); stroke: var(--c-control); } }
+.helper__result { transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+@starting-style { .helper__result { opacity: 0; transform: translateY(4px); } }
+
+/* 3. Service rows and FAQ open smoothly where the browser can animate to `auto`. */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  .service::details-content, .faq__item::details-content {
+    block-size: 0; overflow: clip;
+    transition: block-size 200ms var(--ease), content-visibility 200ms allow-discrete;
+  }
+  .service[open]::details-content, .faq__item[open]::details-content { block-size: auto; }
+}
+
+/* 4. Specialty scene, scrubbed by scrolling (no JavaScript). */
+@keyframes straighten { from { transform: translateY(var(--dy)) rotate(var(--r)); } }
+@keyframes draw { from { stroke-dashoffset: var(--len); } }
+@keyframes sink { from { transform: translateY(-70px); } }
+@keyframes crown-in { from { opacity: 0; transform: translateY(-10px) scale(0.96); } }
+@keyframes sweep { from { transform: translateX(-180px) skewX(-20deg); } }
+@keyframes pop { from { opacity: 0; transform: scale(0.9); } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .s-anim { transform-box: fill-box; transform-origin: center; animation-fill-mode: both; animation-timing-function: var(--ease-in-out);
+      animation-duration: 1ms; /* required by some engines; the timeline sets the real progress */
+      animation-timeline: view(); animation-range: entry 20% cover 45%; }
+    .s-crooked { animation-name: straighten; transform-origin: center bottom; }
+    .s-draw { animation-name: draw; stroke-dasharray: var(--len); animation-range: cover 30% cover 50%; }
+    .s-fade { animation-name: fade-in; animation-range: cover 35% cover 50%; }
+    .s-sink { animation-name: sink; }
+    .s-crown { animation-name: crown-in; animation-range: cover 38% cover 52%; }
+    .s-sweep { animation-name: sweep; animation-range: cover 25% cover 50%; }
+    .s-pop { animation-name: pop; animation-range: cover 40% cover 52%; }
+  }
+}
+
+/* Reduced motion: no movement; the intro becomes a short fade, everything else is instant. */
+@media (prefers-reduced-motion: reduce) {
+  .arch--intro .tooth-g { animation: fade-in 200ms var(--ease) both; animation-delay: 0ms; }
+  .helper__result { transform: none; }
+  @starting-style { .helper__result { transform: none; } }
+}

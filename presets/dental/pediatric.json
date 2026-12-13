@@ -214,5 +214,50 @@
         "tk": "Hawa. Süýt dişleriň kariýesi agyrýar we astyndaky hemişelik dişlere zyýan berip biler."
       }
     }
-  ]
+  ],
+  "journey": {
+    "title": {
+      "en": "How we treat children",
+      "ru": "Как мы лечим детей",
+      "tk": "Çagalary nädip bejerýäris"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "A friendly first visit",
+          "ru": "Знакомство",
+          "tk": "Tanyşlyk geliş"
+        },
+        "text": {
+          "en": "Your child meets the doctor and the chair, without treatment.",
+          "ru": "Ребёнок знакомится с врачом и креслом, без лечения.",
+          "tk": "Çagaňyz bejergisiz lukman we oturgyç bilen tanyşýar."
+        }
+      },
+      {
+        "title": {
+          "en": "Gentle treatment",
+          "ru": "Бережное лечение",
+          "tk": "Ünsli bejergi"
+        },
+        "text": {
+          "en": "Short visits, simple words, a break whenever needed.",
+          "ru": "Короткие визиты, простые слова, перерыв, когда нужно.",
+          "tk": "Gysga gelişler, ýönekeý sözler, gerek wagty arakesme."
+        }
+      },
+      {
+        "title": {
+          "en": "Check-ups every six months",
+          "ru": "Осмотр раз в полгода",
+          "tk": "Her alty aýdan barlag"
+        },
+        "text": {
+          "en": "Small problems are caught early; the bot reminds you.",
+          "ru": "Мелкие проблемы находим рано — бот напомнит.",
+          "tk": "Kiçi meseleler ir tapylýar, bot ýatladar."
+        }
+      }
+    ]
+  }
 }

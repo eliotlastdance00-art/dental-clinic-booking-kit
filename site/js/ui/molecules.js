@@ -19,10 +19,12 @@ export const statusPill = ({ state, text }) =>
 export const ctaGroup = ({ primary, secondary }) =>
   `<div class="cta">${button(primary)}${secondary ? button({ ...secondary, variant: "secondary" }) : ""}</div>`;
 
-export const toothArch = ({ selected, label, geometry = GEOMETRY }) => `
-  <svg class="arch" viewBox="${geometry.viewBox}" role="img" aria-label="${esc(label)}">
+/** The tooth chart. `intro` plays the one-time assembly animation (only on the first render of a visit). */
+export const toothArch = ({ selected, label, intro, geometry = GEOMETRY }) => `
+  <svg class="arch${intro ? " arch--intro" : ""}" viewBox="${geometry.viewBox}" role="img" aria-label="${esc(label)}">
     <path class="arch__gum" d="${geometry.gumUpper}"/><path class="arch__gum" d="${geometry.gumLower}"/>
-    ${[...geometry.upper, ...geometry.lower].map((t) => tooth({ ...t, selected: t.number === selected })).join("")}
+    ${[...geometry.upper, ...geometry.lower].map((t) =>
+      `<g class="tooth-g" style="--i:${t.order}">${tooth({ ...t, selected: t.number === selected })}</g>`).join("")}
   </svg>`;
 
 export const chipGroup = ({ items, label }) =>

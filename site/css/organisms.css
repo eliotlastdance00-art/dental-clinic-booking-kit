@@ -64,3 +64,12 @@
   background: var(--c-surface); border-top: var(--border); }
 .actionbar .btn { flex: 1; }
 @media (min-width: 900px) { .actionbar { display: none; } }
+
+.journey__grid { display: grid; gap: var(--s-6); align-items: center; }
+.journey__scene { padding: var(--s-5); background: var(--c-surface); border: var(--border); border-radius: var(--r-md); }
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; gap: var(--s-5); }
+.steps li { position: relative; padding-left: calc(var(--s-6) + var(--s-3)); counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: var(--s-6); height: var(--s-6); display: grid; place-items: center;
+  border-radius: 50%; background: var(--c-primary-soft); color: var(--c-primary); font-weight: var(--fw-bold); }
+.steps p { color: var(--c-muted); margin-top: var(--s-1); }
+@media (min-width: 900px) { .journey__grid { grid-template-columns: 6fr 5fr; gap: var(--s-8); } }
