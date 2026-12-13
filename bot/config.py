@@ -22,8 +22,16 @@ class ConfigError(ValueError):
     """Raised when clinic.json is missing something or is inconsistent."""
 
 
+def default_config_path() -> Path:
+    """CLINIC_CONFIG if set, otherwise the doctor's saved settings (data/doctor.json), otherwise the template."""
+    if os.getenv("CLINIC_CONFIG"):
+        return Path(os.environ["CLINIC_CONFIG"])
+    saved = Path(os.getenv("DATA_DIR") or ROOT / "data") / "doctor.json"
+    return saved if saved.is_file() else ROOT / "config" / "clinic.json"
+
+
 def load_clinic(path: str | os.PathLike | None = None) -> dict:
-    p = Path(path or os.getenv("CLINIC_CONFIG") or ROOT / "config" / "clinic.json")
+    p = Path(path or default_config_path())
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError as e:

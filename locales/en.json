@@ -168,6 +168,9 @@
     "other_day": "📅 Choose another day",
     "when_title": "<b>{service}</b>\nWhen would you like to come?",
     "no_free_soon": "No free times in the next days. Choose a day to join the waiting list.",
-    "not_in_plan": "This feature is not included in your plan. Contact your provider to upgrade."
+    "not_in_plan": "This feature is not included in your plan. Contact your provider to upgrade.",
+    "admin_link": "Your admin panel. The link works once, for 15 minutes.",
+    "admin_open": "Open admin panel",
+    "admin_off": "The admin panel is not set up on this server (ADMIN_BASE_URL is empty)."
   }
 }

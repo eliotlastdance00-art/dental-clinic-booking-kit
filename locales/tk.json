@@ -168,6 +168,9 @@
     "other_day": "📅 Başga gün saýlamak",
     "when_title": "<b>{service}</b>\nHaçan gelmek isleýärsiňiz?",
     "no_free_soon": "Ýakyn günlerde boş wagt ýok. Garaşýanlaryň sanawyna ýazylmak üçin gün saýlaň.",
-    "not_in_plan": "Bu funksiýa siziň tarifiňize girmeýär. Birikdirmek üçin üpjün edijiňiz bilen habarlaşyň."
+    "not_in_plan": "Bu funksiýa siziň tarifiňize girmeýär. Birikdirmek üçin üpjün edijiňiz bilen habarlaşyň.",
+    "admin_link": "Dolandyryş paneliňiz. Link bir gezek, 15 minutlap işleýär.",
+    "admin_open": "Paneli açmak",
+    "admin_off": "Bu serwerde dolandyryş paneli sazlanmadyk (ADMIN_BASE_URL boş)."
   }
 }
