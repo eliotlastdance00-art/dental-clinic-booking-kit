@@ -171,7 +171,9 @@
     "not_in_plan": "This feature is not included in your plan. Contact your provider to upgrade.",
     "admin_link": "Your admin panel. The link works once, for 15 minutes.",
     "admin_open": "Open admin panel",
-    "admin_off": "The admin panel is not set up on this server (ADMIN_BASE_URL is empty)."
+    "admin_off": "The admin panel is not set up on this server (ADMIN_BASE_URL is empty).",
+    "claim_done": "✅ You are now the owner of this bot. New bookings and alerts will come here. Send /admin to open your panel.",
+    "claim_failed": "This code is not valid (wrong, expired, or the bot already has an owner)."
   },
   "admin": {
     "title": "Admin panel",
@@ -259,5 +261,21 @@
     "err_file_size": "The file is too large.",
     "err_config": "The settings were not saved: {msg}",
     "owner_language": "Language of this panel and of your bot alerts"
+  },
+  "setup": {
+    "title": "Connect your Telegram bot",
+    "step1": "Open @BotFather in Telegram and send /newbot.",
+    "step2": "Choose a name and a username ending in “bot”.",
+    "step3": "Copy the token BotFather sends and paste it here.",
+    "token_label": "Bot token",
+    "token_hint": "Looks like 123456789:AA… It is stored only on this server.",
+    "check": "Check and connect",
+    "bad_format": "This does not look like a bot token. Copy the whole line from BotFather.",
+    "rejected": "Telegram did not accept this token (or Telegram cannot be reached from this server). Check the token and try again.",
+    "done": "Connected: {bot}. The bot is starting.",
+    "claim": "Now make yourself the owner: open your bot and send this message within 30 minutes:",
+    "claim_hint": "After that, new bookings and alerts come to you, and /admin opens your panel.",
+    "open_bot": "Open my bot",
+    "closed": "Setup is closed. Use the link printed on the server console."
   }
 }

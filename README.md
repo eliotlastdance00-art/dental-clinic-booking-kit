@@ -141,6 +141,16 @@ scripts/build_site.sh  resolves the config, copies the site and pre-renders it i
 tests/                 pytest suite; tests/js: node --test for the website
 ```
 
+## First run: connect the doctor's bot
+
+No token to copy into files. Start the server with `python -m bot`: without a bot token it prints a private setup link.
+
+1. The doctor creates a bot with @BotFather and pastes the token into the setup page. It is checked with Telegram `getMe` and stored only in `data/secrets.json` (file mode 600).
+2. The server restarts into the full bot by itself.
+3. The page shows a code: the doctor sends `/claim CODE` to the bot (within 30 minutes, once) and becomes its owner. From then on bookings and alerts go to the doctor, and `/admin` opens the panel.
+
+<img src="docs/screenshots/setup.png" alt="Setup page: connect your Telegram bot" width="30%">
+
 ## Admin panel for the doctor
 
 The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
