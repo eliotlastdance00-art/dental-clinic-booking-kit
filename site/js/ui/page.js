@@ -1,6 +1,6 @@
 // Template: arranges the organisms. Receives a complete view model, renders the whole page body.
 import { esc } from "./html.js";
-import { about, actionBar, demoBanner, estimateBar, faq, footer, hero, heroStatus, hoursContact, journey, services, siteHeader } from "./organisms.js";
+import { about, actionBar, chatLauncher, demoBanner, estimateBar, faq, footer, hero, heroStatus, hoursContact, journey, services, siteHeader } from "./organisms.js";
 
 export const page = (vm) => [
   `<a class="skip" href="#main">${esc(vm.skip)}</a>`,
@@ -10,6 +10,7 @@ export const page = (vm) => [
   footer(vm.footer),
   estimateBar(vm.estimate),
   actionBar(vm.actionBar),
+  chatLauncher(vm.chat && vm.chat.launcher),
 ].join("");
 
 /** Region renderers, so the app can update one section without touching the others. */

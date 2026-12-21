@@ -37,3 +37,7 @@
   font-size: 0.8125rem; font-weight: var(--fw-medium); vertical-align: 2px; }
 .check { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--target); font-size: var(--fs-sm); cursor: pointer; }
 .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--c-primary); }
+
+.icon-btn { display: inline-grid; place-items: center; width: var(--target); height: var(--target); flex: none; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--c-ink); cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .icon-btn:hover { background: var(--c-primary-soft); } }

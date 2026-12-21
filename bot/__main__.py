@@ -83,12 +83,12 @@ class Web:
         def on_saved(resolved: dict) -> None:
             if engine:
                 engine.reload(resolved)
-            build_site(self.site_dir, resolved, self.uploads)
+            build_site(self.site_dir, resolved, self.uploads, chat=chat is not None)
 
         self.store = SettingsStore(on_saved=on_saved)
         self.health = health
         self.chat = chat
-        self._build = lambda: build_site(self.site_dir, self.store.resolved(), self.uploads)
+        self._build = lambda: build_site(self.site_dir, self.store.resolved(), self.uploads, chat=chat is not None)
 
     def login_link(self) -> str:
         return f"{self.base}/admin/login?t={self.auth.new_link_token()}"
