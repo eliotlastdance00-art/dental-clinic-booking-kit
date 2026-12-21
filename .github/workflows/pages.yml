@@ -2,7 +2,7 @@ name: Deploy website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "config/**", "locales/**", "presets/**", "bot/config.py", "scripts/build_site.sh", ".github/workflows/pages.yml"]
+    paths: ["site/**", "config/**", "locales/**", "presets/**", "bot/config.py", "scripts/build_site.sh", "scripts/prerender.mjs", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: ./scripts/build_site.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

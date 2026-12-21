@@ -1,0 +1,66 @@
+.demo { padding: var(--s-2) var(--s-5); background: var(--c-note-bg); color: var(--c-note-ink); text-align: center; font-size: var(--fs-sm); }
+
+.header { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--c-bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: var(--border); }
+.header__row { display: flex; align-items: center; gap: var(--s-4); min-height: 64px; }
+.header__name { min-width: 0; margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--fw-bold); color: var(--c-ink); text-decoration: none; }
+.header__nav { display: none; gap: var(--s-1); }
+.header__nav a { padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); color: var(--c-ink); text-decoration: none; }
+@media (min-width: 900px) { .header__nav { display: flex; } }
+
+.hero { padding: var(--s-6) 0 var(--s-7); }
+.hero__grid { display: grid; gap: var(--s-6); align-items: start; }
+.hero__text { display: grid; gap: var(--s-4); align-content: start; }
+.hero__doctor { display: grid; gap: 2px; }
+.hero__doctor span { color: var(--c-muted); }
+.hero__status { min-height: 2rem; }      /* filled in the browser; space reserved so nothing jumps */
+.hero__arch { display: grid; gap: var(--s-3); padding: var(--s-5); background: var(--c-surface); border: var(--border); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.hero__prompt { font-weight: var(--fw-medium); color: var(--c-primary); }
+.helper { display: grid; gap: var(--s-3); }
+.helper__heading { font-weight: var(--fw-medium); }
+.helper__result { display: grid; gap: var(--s-3); padding-top: var(--s-3); border-top: var(--border); }
+.helper__suggest { font-weight: var(--fw-medium); }
+.helper__list { list-style: none; margin: 0; padding: 0; }
+.helper__list li { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
+@media (min-width: 900px) {
+  .hero { padding: var(--s-8) 0; }
+  .hero__grid { grid-template-columns: 5fr 6fr; gap: var(--s-7); }
+  .hero__text { padding-top: var(--s-6); }
+}
+
+.about { background: var(--c-surface); border-block: var(--border); }
+.about__grid { display: grid; gap: var(--s-6); }
+.about__text { display: grid; gap: var(--s-3); align-content: start; }
+.about__text h2 { margin-bottom: 0; }
+.about__name { font-size: var(--fs-lead); font-weight: var(--fw-bold); }
+.about__meta { display: grid; color: var(--c-muted); }
+.about__bio { max-width: 38em; }
+.about .portrait { max-width: 200px; }
+@media (min-width: 900px) { .about__grid { grid-template-columns: 320px 1fr; gap: var(--s-8); } .about .portrait { max-width: 320px; } }
+
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-5); }
+.section-head h2 { margin-bottom: var(--s-2); }
+.services .fine { margin-top: var(--s-4); }
+
+.visit { background: var(--c-surface); border-block: var(--border); }
+.visit__grid { display: grid; gap: var(--s-7); }
+.visit__contact { display: grid; gap: var(--s-3); align-content: start; }
+.visit__contact h2 { margin-bottom: var(--s-2); }
+.visit__line { display: flex; gap: var(--s-3); align-items: flex-start; }
+.visit__line .icon { color: var(--c-primary); margin-top: 3px; }
+@media (min-width: 900px) { .visit__grid { grid-template-columns: 1fr 1fr; } }
+
+.footer { padding: var(--s-6) 0 calc(var(--s-6) + var(--actionbar-h)); color: var(--c-muted); font-size: var(--fs-sm); }
+.footer__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-3); }
+@media (min-width: 900px) { .footer { padding-bottom: var(--s-6); } }
+
+.estimate { position: sticky; bottom: var(--actionbar-h); z-index: 20; background: var(--c-surface); border-top: 2px solid var(--c-primary); box-shadow: var(--shadow); }
+.estimate__row { display: flex; justify-content: space-between; align-items: center; gap: var(--s-4); min-height: 64px; }
+.estimate__text { display: grid; }
+.estimate__count { color: var(--c-muted); font-size: var(--fs-sm); }
+.estimate__actions { display: flex; align-items: center; gap: var(--s-3); }
+@media (min-width: 900px) { .estimate { bottom: 0; } }
+
+.actionbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: flex; gap: var(--s-2); padding: var(--s-2) var(--s-4) calc(var(--s-2) + env(safe-area-inset-bottom));
+  background: var(--c-surface); border-top: var(--border); }
+.actionbar .btn { flex: 1; }
+@media (min-width: 900px) { .actionbar { display: none; } }
