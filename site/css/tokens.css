@@ -52,7 +52,8 @@
   --border: 1px solid var(--c-line);
   --target: 44px;          /* touch target */
   --wrap: 1120px;
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);          /* strong ease-out: entering, feedback */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);  /* strong ease-in-out: things moving on screen */
   --dur: 180ms;
   --actionbar-h: 76px;     /* mobile bottom bar */
 }

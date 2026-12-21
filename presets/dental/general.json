@@ -204,5 +204,50 @@
         "tk": "Bejergi ýerli agyrysyzlandyryş bilen edilýär: basyş duýulýar, agyry däl."
       }
     }
-  ]
+  ],
+  "journey": {
+    "title": {
+      "en": "How treatment works",
+      "ru": "Как проходит лечение",
+      "tk": "Bejergi nähili geçýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Check-up and plan",
+          "ru": "Осмотр и план",
+          "tk": "Barlag we meýilnama"
+        },
+        "text": {
+          "en": "A full exam, and you know the price before anything starts.",
+          "ru": "Полный осмотр — цену вы знаете до начала лечения.",
+          "tk": "Doly barlag: bejergi başlamazdan öň bahasyny bilýärsiňiz."
+        }
+      },
+      {
+        "title": {
+          "en": "Gentle treatment",
+          "ru": "Бережное лечение",
+          "tk": "Ünsli bejergi"
+        },
+        "text": {
+          "en": "Under local anaesthetic, usually in one or two visits.",
+          "ru": "Под местной анестезией, обычно за один-два визита.",
+          "tk": "Ýerli agyrysyzlandyryş bilen, adatça bir-iki gelişde."
+        }
+      },
+      {
+        "title": {
+          "en": "Keep it healthy",
+          "ru": "Сохраняем результат",
+          "tk": "Netijäni saklamak"
+        },
+        "text": {
+          "en": "A cleaning and check-up every six months; the bot reminds you.",
+          "ru": "Чистка и осмотр раз в полгода — бот напомнит.",
+          "tk": "Her alty aýdan arassalaýyş we barlag, bot ýatladar."
+        }
+      }
+    ]
+  }
 }

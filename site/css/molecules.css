@@ -68,3 +68,18 @@
 .faq__item summary .icon { color: var(--c-primary); transition: transform var(--dur) var(--ease); }
 .faq__item[open] summary .icon { transform: rotate(180deg); }
 .faq__item p { padding-bottom: var(--s-4); color: var(--c-muted); }
+
+.scene { width: 100%; height: auto; display: block; overflow: visible; }
+.scene__gum { fill: var(--c-accent); fill-opacity: 0.18; }
+.scene__bone { fill: var(--c-muted); fill-opacity: 0.14; }
+.scene__tooth, .scene__crown { fill: var(--c-surface); stroke: var(--c-control); stroke-width: 1.6; }
+.scene__crown { stroke: var(--c-primary); }
+.scene__bracket { fill: var(--c-muted); }
+.scene__wire { fill: none; stroke: var(--c-muted); stroke-width: 3; stroke-linecap: round; }
+.scene__implant { fill: var(--c-control); }
+.scene__thread { stroke: var(--c-surface); stroke-width: 2; }
+.scene__eye { fill: var(--c-ink); }
+.scene__cheek { fill: var(--c-accent); fill-opacity: 0.35; }
+.scene__smile { fill: none; stroke: var(--c-ink); stroke-width: 4; stroke-linecap: round; }
+.scene__shine { fill: var(--c-primary-soft); transform: translateX(180px) skewX(-20deg); }  /* final state: swept past */
+.scene__spark { fill: var(--c-primary); }

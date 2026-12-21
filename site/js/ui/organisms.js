@@ -1,6 +1,7 @@
 // Organisms: the page's sections. Each one is a region that can be re-rendered on its own.
 import { button, icon } from "./atoms.js";
 import { esc, join } from "./html.js";
+import { scene } from "./scenes.js";
 import { alertBox, chipGroup, closureList, ctaGroup, currencySwitch, estimateSummary, faqItem, hoursTable, langMenu,
   portrait, serviceRow, statusPill, timeline, toothArch } from "./molecules.js";
 
@@ -63,6 +64,18 @@ export const about = ({ title, portraitView, name, titleLine, since, bio, educat
       </div>
     </div>
   </section>`;
+
+/** "How treatment works": the specialty scene next to the real sequence of steps. */
+export const journey = (view) => view ? `
+  <section class="journey" id="journey" data-region="journey" aria-labelledby="journey-title">
+    <div class="wrap journey__grid">
+      <div class="journey__scene">${scene(view.scene)}</div>
+      <div>
+        <h2 id="journey-title">${esc(view.title)}</h2>
+        <ol class="steps">${view.steps.map((st) => `<li><h3>${esc(st.title)}</h3><p>${esc(st.text)}</p></li>`).join("")}</ol>
+      </div>
+    </div>
+  </section>` : "";
 
 export const services = ({ title, lead, currency, rows, ratesNote }) => `
   <section class="services" id="services" data-region="services" aria-labelledby="services-title">

@@ -187,5 +187,50 @@
         "tk": "2 sagat iýmäň, bir gije-gündiz yssy içmäň we çaýkamaň. Gelişden soň ýazmaça maslahat berilýär."
       }
     }
-  ]
+  ],
+  "journey": {
+    "title": {
+      "en": "How a procedure goes",
+      "ru": "Как проходит операция",
+      "tk": "Amal nähili geçýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Consultation and X-ray",
+          "ru": "Консультация и снимок",
+          "tk": "Maslahat we rentgen"
+        },
+        "text": {
+          "en": "We explain what will be done and how long healing takes.",
+          "ru": "Объясняем, что будет сделано и сколько займёт заживление.",
+          "tk": "Näme ediljekdigini we bitişmegiň näçe wagt aljakdygyny düşündirýäris."
+        }
+      },
+      {
+        "title": {
+          "en": "Procedure",
+          "ru": "Операция",
+          "tk": "Amal"
+        },
+        "text": {
+          "en": "Under local anaesthetic; you feel pressure, not pain.",
+          "ru": "Под местной анестезией: давление, а не боль.",
+          "tk": "Ýerli agyrysyzlandyryş bilen: basyş duýulýar, agyry däl."
+        }
+      },
+      {
+        "title": {
+          "en": "Healing",
+          "ru": "Заживление",
+          "tk": "Bitişmek"
+        },
+        "text": {
+          "en": "Written aftercare advice and a follow-up visit.",
+          "ru": "Письменная памятка и контрольный визит.",
+          "tk": "Ýazmaça maslahat we gözegçilik gelşi."
+        }
+      }
+    ]
+  }
 }

@@ -228,5 +228,50 @@
         "tk": "Adatça 12–24 aý. Takyk möhlet diagnostikadan soň belli bolýar."
       }
     }
-  ]
+  ],
+  "journey": {
+    "title": {
+      "en": "How straightening works",
+      "ru": "Как выравниваются зубы",
+      "tk": "Dişler nädip gönelýär"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "Consultation and diagnostics",
+          "ru": "Консультация и диагностика",
+          "tk": "Maslahat we diagnostika"
+        },
+        "text": {
+          "en": "Photos, a scan and a written plan with the time and price.",
+          "ru": "Фото, скан и письменный план со сроками и ценой.",
+          "tk": "Suratlar, skan we möhleti hem bahasy ýazylan meýilnama."
+        }
+      },
+      {
+        "title": {
+          "en": "Braces or aligners",
+          "ru": "Брекеты или элайнеры",
+          "tk": "Breketler ýa-da elaýnerler"
+        },
+        "text": {
+          "en": "Usually 12 to 24 months, with a short visit every few weeks.",
+          "ru": "Обычно 12–24 месяца, короткий визит раз в несколько недель.",
+          "tk": "Adatça 12–24 aý, birnäçe hepdeden bir gysga geliş."
+        }
+      },
+      {
+        "title": {
+          "en": "Retainer",
+          "ru": "Ретейнер",
+          "tk": "Retener"
+        },
+        "text": {
+          "en": "Keeps your teeth straight after the braces come off.",
+          "ru": "Сохраняет ровные зубы после снятия брекетов.",
+          "tk": "Breketler aýrylandan soň dişleri göni saklaýar."
+        }
+      }
+    ]
+  }
 }

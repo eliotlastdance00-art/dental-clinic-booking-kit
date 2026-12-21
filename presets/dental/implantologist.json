@@ -188,5 +188,50 @@
         "tk": "Gowy ideg edilse köp ýyllap, köplenç ömürlik."
       }
     }
-  ]
+  ],
+  "journey": {
+    "title": {
+      "en": "How an implant is placed",
+      "ru": "Как ставится имплант",
+      "tk": "Implant nädip oturdylýar"
+    },
+    "steps": [
+      {
+        "title": {
+          "en": "3D scan and plan",
+          "ru": "3D-снимок и план",
+          "tk": "3D surat we meýilnama"
+        },
+        "text": {
+          "en": "We check the bone and plan the exact position.",
+          "ru": "Оцениваем кость и планируем точное положение.",
+          "tk": "Süňki barlaýarys we takyk ýerini meýilleşdirýäris."
+        }
+      },
+      {
+        "title": {
+          "en": "Implant",
+          "ru": "Имплант",
+          "tk": "Implant"
+        },
+        "text": {
+          "en": "Placed under local anaesthetic; it heals for about three months.",
+          "ru": "Ставится под местной анестезией, приживается около трёх месяцев.",
+          "tk": "Ýerli agyrysyzlandyryş bilen oturdylýar, takmynan üç aýda bitişýär."
+        }
+      },
+      {
+        "title": {
+          "en": "Crown",
+          "ru": "Коронка",
+          "tk": "Täç"
+        },
+        "text": {
+          "en": "A crown in the colour of your teeth completes the new tooth.",
+          "ru": "Коронка в цвет ваших зубов завершает новый зуб.",
+          "tk": "Dişleriňiziň reňkindäki täç täze dişi doly edýär."
+        }
+      }
+    ]
+  }
 }

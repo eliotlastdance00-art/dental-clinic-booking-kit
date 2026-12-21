@@ -19,7 +19,7 @@ const languageNames = Object.fromEntries(clinic.languages.map((l) => [l, locales
 
 const app = page(buildView({ clinic, locale: locales[lang], languageNames, state: initialState(clinic), now: null }));
 
-const CSS_ORDER = ["tokens", "base", "atoms", "molecules", "organisms"];
+const CSS_ORDER = ["tokens", "base", "atoms", "molecules", "organisms", "motion"];
 const css = CSS_ORDER.map((n) => readFileSync(site(`css/${n}.css`), "utf8")).join("\n")
   .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*\n/g, "\n").replace(/url\("fonts\//g, 'url("fonts/');
 

@@ -88,7 +88,9 @@ app.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-action]");
   if (!el || el.matches("input")) return;
   const fn = actions[el.dataset.action];
-  if (fn) fn(el.dataset.value, ev);
+  if (!fn) return;
+  state.interacted = true;   // the intro has been seen; re-rendered regions must not replay it
+  fn(el.dataset.value, ev);
 });
 
 app.addEventListener("change", (ev) => {

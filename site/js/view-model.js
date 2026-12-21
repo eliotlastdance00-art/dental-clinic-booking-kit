@@ -10,7 +10,8 @@ const SOURCE = "https://github.com/eliotlastdance00-art/dental-clinic-booking-ki
 export const has = (clinic, feature) => !clinic.features || clinic.features[feature] !== false;
 
 export function initialState(clinic) {
-  return { lang: clinic.default_language, currency: clinic.currency.base, estimate: [], tooth: null, symptom: null, open: [] };
+  // interacted: after the first action the tooth chart no longer replays its intro animation
+  return { lang: clinic.default_language, currency: clinic.currency.base, estimate: [], tooth: null, symptom: null, open: [], interacted: false };
 }
 
 function booking(clinic, t) {
@@ -21,6 +22,8 @@ function booking(clinic, t) {
                    : { label: t("call_to_book"), href: tel, iconName: "phone" };
   return { tel, bot, url, main };
 }
+
+const SCENE = { orthodontist: "ortho", implantologist: "implant", pediatric: "kids" };
 
 export function buildView({ clinic, locale, languageNames, state, now }) {
   const t = translator(locale);
@@ -61,7 +64,7 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
       status: st ? { state: st.state, text: statusText(st) } : null,
       tagline: p(clinic.tagline),
       subtitle: p(clinic.subtitle),
-      arch: { selected: state.tooth, label: t("arch_label"),
+      arch: { selected: state.tooth, label: t("arch_label"), intro: !state.interacted,
               prompt: state.tooth ? t("arch_selected", { n: state.tooth }) : t("arch_prompt") },
       helperView: symptoms.length ? {
         heading: t(state.tooth ? "helper_tooth" : "helper_heading"),
@@ -85,6 +88,10 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
       bio: p(doctor.bio), educationTitle: t("education_title"),
       education: (doctor.education || []).map((e) => ({ year: e.year, text: p(e.text) })),
     },
+    journey: clinic.journey ? {
+      title: p(clinic.journey.title), scene: SCENE[clinic.specialty] || "general",
+      steps: clinic.journey.steps.map((st) => ({ title: p(st.title), text: p(st.text) })),
+    } : null,
     services: {
       title: t("services_title"), lead: t(has(clinic, "price_estimate") ? "services_lead" : "services_lead_short"),
       currency: displayCurrencies(cur).length > 1 ? { label: t("currency_label"), items: displayCurrencies(cur).map((code) => ({ code, active: code === state.currency })) } : null,

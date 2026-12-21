@@ -17,7 +17,8 @@ function jaw(numbers, cx, cy, rx, ry, upper) {
     const y = upper ? cy + ry * Math.sin(a) : cy - ry * Math.sin(a);
     const deg = (a * 180) / Math.PI;
     const angle = upper ? deg + 90 : 90 - deg;                  // long axis points to the centre of the arch
-    return { number, type: types[i], x, y, w: WIDTH[types[i]], h: HEIGHT[types[i]], angle };
+    // order: 0 for the front teeth, 7 for the wisdom teeth; the intro animation waves outwards in this order
+    return { number, type: types[i], x, y, w: WIDTH[types[i]], h: HEIGHT[types[i]], angle, order: 7 - Math.min(i, 15 - i) };
   });
 }
 

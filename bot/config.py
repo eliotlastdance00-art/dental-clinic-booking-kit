@@ -63,7 +63,7 @@ def resolve(raw: dict) -> dict:
         return c  # fully manual config
     profession = c.setdefault("profession", "dental")
     preset = load_preset(profession, c["specialty"])
-    for key in ["services", "symptoms", "tagline", "subtitle"]:
+    for key in ["services", "symptoms", "tagline", "subtitle", "journey"]:
         if key not in c and key in preset:
             c[key] = preset[key]
     if "faq" not in c:
@@ -228,6 +228,14 @@ def validate(c: dict) -> None:
     for key in ["tagline", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)
+    j = c.get("journey")
+    if j is not None:
+        if not isinstance(j, dict) or not isinstance(j.get("steps"), list) or not 1 <= len(j["steps"]) <= 5:
+            raise ConfigError("journey needs a title and 1-5 steps")
+        _need_langs(j.get("title"), langs, "journey.title")
+        for i, st in enumerate(j["steps"]):
+            _need_langs(st.get("title"), langs, f"journey.steps[{i}].title")
+            _need_langs(st.get("text"), langs, f"journey.steps[{i}].text")
     for i, f in enumerate(c.get("faq", [])):
         _need_langs(f.get("q"), langs, f"faq[{i}].q")
         _need_langs(f.get("a"), langs, f"faq[{i}].a")

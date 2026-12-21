@@ -14,7 +14,7 @@ test("the whole page renders in every language without missing texts", () => {
   for (const lang of clinic.languages) {
     const html = page(view(clinic, {}, lang));
     assert.ok(html.includes('data-region="hero"') && html.includes('data-region="services"'));
-    assert.equal((html.match(/class="tooth/g) || []).length, 32);
+    assert.equal((html.match(/data-action="tooth"/g) || []).length, 32);
     const visible = html.replace(/<[^>]*>/g, " ");
     const keys = Object.keys(loadLocale("en").site).filter((k) => k.includes("_"));
     assert.deepEqual(keys.filter((k) => new RegExp(`\\b${k}\\b`).test(visible)), [], `untranslated keys in ${lang}`);
@@ -67,4 +67,14 @@ test("live parts are empty at build time and filled when a time is given", () =>
   const live = view(clinic, {}, "tk", { day: new Date(2030, 0, 7), min: 600 });
   assert.equal(live.hero.status.text, "Häzir açyk, ýapylýan wagty 13:00");
   assert.ok(live.hours.table.rows[0].today);
+});
+
+test("tooth chart intro plays only until the first interaction; every specialty has a scene", () => {
+  const clinic = loadClinic();
+  assert.ok(page(view(clinic)).includes("arch--intro"));
+  assert.ok(!regions.hero(view(clinic, { interacted: true, tooth: 11 }).hero).includes("arch--intro"));
+  for (const [specialty, mark] of [["orthodontist", "s-crooked"], ["implantologist", "s-sink"], ["pediatric", "scene__smile"], ["general", "s-sweep"], ["surgeon", "s-sweep"]]) {
+    const html = page(view({ ...clinic, specialty }));
+    assert.ok(html.includes('data-region="journey"') && html.includes(mark), specialty);
+  }
 });
