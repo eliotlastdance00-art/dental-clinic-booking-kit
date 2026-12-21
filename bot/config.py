@@ -53,8 +53,12 @@ def load_preset(profession: str, specialty: str) -> dict:
 
 
 def resolve(raw: dict) -> dict:
-    """Fill everything the doctor did not set from the specialty preset. Returns a new dict."""
+    """Fill everything the doctor did not set from the specialty preset and the plan. Returns a new dict."""
+    from .core.plans import PLANS, resolve_features
     c = dict(raw)
+    plan = c.setdefault("plan", "standard")
+    if plan in PLANS and isinstance(c.get("features", {}), dict):
+        c["features"] = resolve_features(plan, c.get("features"))
     if "specialty" not in c:
         return c  # fully manual config
     profession = c.setdefault("profession", "dental")
@@ -151,6 +155,13 @@ def validate(c: dict) -> None:
         _need_langs(s.get("name"), langs, f"service {sid}.name")
         _need_langs(s.get("description"), langs, f"service {sid}.description")
 
+    from .core.plans import FEATURES, PLANS
+    if c.get("plan", "standard") not in PLANS:
+        raise ConfigError(f"plan must be one of {', '.join(PLANS)}")
+    feats = c.get("features", {})
+    if not isinstance(feats, dict) or any(k not in FEATURES or not isinstance(v, bool) for k, v in feats.items()):
+        unknown = [k for k in (feats if isinstance(feats, dict) else {}) if k not in FEATURES]
+        raise ConfigError(f"features must map known feature names to true/false (unknown: {unknown})")
     d = c["doctor"]
     if not isinstance(d, dict):
         raise ConfigError("doctor must be an object with name, title, bio ...")

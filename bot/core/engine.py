@@ -24,6 +24,7 @@ from ..money import fmt, price_text
 from ..slots import bookable_days, earliest_slot, free_times
 from ..storage import FMT, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
+from .plans import enabled
 
 log = logging.getLogger("dental-bot")
 
@@ -57,6 +58,7 @@ class Engine:
         self.services = {s["id"]: s for s in clinic["services"]}
         self.symptoms = {s["id"]: s for s in clinic.get("symptoms", [])}
         self.owner_lang = clinic.get("owner_language", clinic["default_language"])
+        self.last_tick_at: datetime | None = None   # read by the health check
 
     # ================= helpers =================
     def now(self) -> datetime:
@@ -78,6 +80,9 @@ class Engine:
 
     def doctor_title(self, lang: str) -> str:
         return html.escape(text(self.c["doctor"]["title"], lang))
+
+    def has(self, feature: str) -> bool:
+        return enabled(self.c, feature)
 
     def is_owner(self, inc: Incoming) -> bool:
         return (inc.channel, inc.chat) in self.owners
@@ -165,9 +170,13 @@ class Engine:
                       "/unblock": lambda: self.block_cmd(ctx, arg, unblock=True),
                       "/blocks": lambda: self.blocks_cmd(ctx), "/stats": lambda: self.stats_cmd(ctx, arg),
                       "/export": lambda: self.export_cmd(ctx)}
+        plan_gated = {"/stats": "stats", "/export": "export"}
         if cmd in owner_cmds:
             if not self.is_owner(ctx.inc):
                 ctx.say(self.t(ctx.lang, "not_owner"))
+                return
+            if cmd in plan_gated and not self.has(plan_gated[cmd]):
+                ctx.say(self.t(self.owner_lang, "not_in_plan"))
                 return
             owner_cmds[cmd]()
         elif cmd == "/start" and arg.startswith("book"):
@@ -291,7 +300,7 @@ class Engine:
 
     def join_waitlist(self, ctx: _Ctx) -> None:
         st = ctx.state
-        if "service" not in st or "day" not in st:
+        if "service" not in st or "day" not in st or not self.has("waitlist"):
             self.book_start(ctx)
             return
         day = date.fromisoformat(st["day"])
@@ -320,13 +329,16 @@ class Engine:
             return
         lang = ctx.lang
         rows = [[Button(f"{text(s['name'], lang)} · {self.price(lang, s)}", f"svc:{s['id']}")] for s in self.c["services"]]
-        if self.symptoms:
+        if self.symptoms and self.has("symptom_helper"):
             rows.append([Button(self.t(lang, "not_sure"), "symlist")])
         rows.append([Button(self.t(lang, "main_menu"), "menu")])
         ctx.state["step"] = "service"
         ctx.say(self.t(lang, "choose_service"), rows)
 
     def symptom_list(self, ctx: _Ctx) -> None:
+        if not self.has("symptom_helper"):
+            self.book_start(ctx)
+            return
         rows = [[Button(text(s["label"], ctx.lang), f"sym:{s['id']}")] for s in self.symptoms.values()]
         rows.append([Button(self.t(ctx.lang, "back"), "book")])
         ctx.state["step"] = "service"
@@ -392,7 +404,7 @@ class Engine:
         lang = ctx.lang
         days = [d for d in bookable_days(self.c, self.now().date()) if not self.db.is_blocked(d)]
         rows = _rows([Button(self.tr.date(lang, d), f"day:{d.isoformat()}") for d in days], 3)
-        if waitlist and self.c["booking"].get("waitlist", True):
+        if waitlist and self.c["booking"].get("waitlist", True) and self.has("waitlist"):
             rows.insert(0, [Button(self.t(lang, "waitlist_btn"), "wl")])
         rows.append([Button(self.t(lang, "back"), "back")])
         ctx.state["step"] = "day"
@@ -615,6 +627,7 @@ class Engine:
     def tick(self) -> list[Outbound]:
         """Every minute: reminders (with attendance buttons), feedback requests, recall messages."""
         now, out = self.now(), []
+        self.last_tick_at = datetime.now(self.tz)
         confirm_h = self.c["booking"].get("confirm_reminder_hours")
         for row, h in self.db.due_reminders(now, self.c["booking"].get("reminder_hours", [])):
             lang = row["lang"]
@@ -629,14 +642,14 @@ class Engine:
             self.db.mark_reminded(row["id"], h)
 
         fb = self.c.get("feedback", {})
-        if fb.get("enabled"):
+        if fb.get("enabled") and self.has("feedback"):
             for row in self.db.due_feedback(now, fb.get("delay_hours", 2)):
                 lang = row["lang"]
                 stars = [[Button("⭐" * n if n <= 3 else f"{n}⭐", f"fb:{row['id']}:{n}") for n in range(1, 6)]]
                 out.append(Outbound(row["channel"], row["chat_key"], Reply(self.t(lang, "feedback_ask", doctor=self.doctor_name(lang)), stars)))
                 self.db.mark_feedback_sent(row["id"])
 
-        recall = {s["id"]: s["recall_months"] for s in self.c["services"] if s.get("recall_months")}
+        recall = {s["id"]: s["recall_months"] for s in self.c["services"] if s.get("recall_months")} if self.has("recall") else {}
         for row in self.db.due_recalls(now, recall):
             lang = row["lang"]
             out.append(Outbound(row["channel"], row["chat_key"], Reply(
