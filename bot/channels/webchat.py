@@ -3,7 +3,9 @@
 No business rules here: booking, texts and checks all come from the engine, exactly as on Telegram.
 
 - Patients are anonymous. Their first message gets a random token from the server, which the widget keeps in
-  localStorage and sends back in the `X-Chat-Token` header (no cookie). Only a hash of the token is stored.
+  localStorage and sends back in the `X-Chat-Token` header (no cookie). The token itself is never stored: the
+  engine, the database (appointments, waiting list, sessions, outbox) and the stream all use its SHA-256, the
+  visitor id. Someone who reads the database cannot act as a patient.
 - Messages that arrive later (reminders, waiting-list offers) go to the SQLite outbox. The widget reads them through
   a stream or by polling, so nothing is lost when the connection drops.
 - Limits: message size, messages per minute per visitor and per IP, new visitors per IP.
@@ -62,19 +64,26 @@ class RateLimit:
 
     def __init__(self, limit: int, window: float, clock=time.monotonic):
         self.limit, self.window, self.clock = limit, window, clock
-        self.hits: dict[str, deque] = defaultdict(deque)
+        self.hits: dict[str, deque] = {}
+        self.swept_at = clock()
+
+    def _sweep(self, now: float) -> None:
+        """Forget keys whose newest hit is older than the window, so memory does not grow with every visitor/IP."""
+        old = now - self.window
+        for k in [k for k, q in self.hits.items() if not q or q[-1] <= old]:
+            del self.hits[k]
+        self.swept_at = now
 
     def allow(self, key: str) -> bool:
         now = self.clock()
-        q = self.hits[key]
+        if now - self.swept_at >= self.window:
+            self._sweep(now)
+        q = self.hits.setdefault(key, deque())
         while q and q[0] <= now - self.window:
             q.popleft()
         if len(q) >= self.limit:
             return False
         q.append(now)
-        if len(self.hits) > 10_000:   # forget idle keys so memory stays small
-            for k in [k for k, v in self.hits.items() if not v]:
-                del self.hits[k]
         return True
 
 
@@ -88,10 +97,9 @@ class ChatError(Exception):
 
 @dataclass
 class Result:
-    token: str
+    token: str            # given back to the widget; on the first message it is new
     replies: list[dict]
     close_keyboard: bool
-    last_id: int          # newest outbox id for this visitor; the stream starts after it
 
 
 class WebChatChannel:
@@ -114,24 +122,27 @@ class WebChatChannel:
 
     # ---------- visitors ----------
     def visitor(self, token: str | None) -> str:
-        """The visitor's token, checked. Raises ChatError for a missing, malformed or unknown token."""
-        if not token or not TOKEN_RE.match(token):
+        """The visitor id (hash of the token) for a token the server issued. Raises ChatError otherwise."""
+        if not isinstance(token, str) or not TOKEN_RE.match(token):
             raise ChatError(401, "bad_token")
-        if not self.engine.db.has_web_token(hash_token(token)):
+        vid = hash_token(token)
+        if not self.engine.db.has_web_token(vid):
             raise ChatError(401, "unknown_token")
-        return token
+        return vid
 
-    def new_visitor(self, ip: str) -> str:
+    def new_visitor(self, ip: str) -> tuple[str, str]:
+        """A new token for the widget and its visitor id. Only the id is stored."""
         if not self.new_limit.allow(ip):
             raise ChatError(429, "too_many_visitors")
         token = secrets.token_urlsafe(24)
-        self.engine.db.add_web_token(hash_token(token), self.engine.now())
-        return token
+        vid = hash_token(token)
+        self.engine.db.add_web_token(vid, self.engine.now())
+        return token, vid
 
     # ---------- receiving ----------
-    def to_incoming(self, token: str, body: dict) -> Incoming:
+    def to_incoming(self, vid: str, body: dict) -> Incoming:
         lang = body.get("lang")
-        base = dict(channel=NAME, user=token, chat=token, lang_hint=lang if isinstance(lang, str) and len(lang) <= 8 else None)
+        base = dict(channel=NAME, user=vid, chat=vid, lang_hint=lang if isinstance(lang, str) and len(lang) <= 8 else None)
         action, text = body.get("action"), body.get("text")
         if action is not None:
             if not isinstance(action, str) or not 0 < len(action) <= MAX_ACTION:
@@ -154,32 +165,37 @@ class WebChatChannel:
             raise ChatError(400, "bad_body")
         if not self.ip_limit.allow(ip):
             raise ChatError(429, "slow_down")
-        token = self.new_visitor(ip) if token is None else self.visitor(token)
-        if not self.visitor_limit.allow(token):
+        if token is None:
+            token, vid = self.new_visitor(ip)
+        else:
+            vid = self.visitor(token)
+        if not self.visitor_limit.allow(vid):
             raise ChatError(429, "slow_down")
-        turn: Turn = self.engine.handle(self.to_incoming(token, body))
+        turn: Turn = self.engine.handle(self.to_incoming(vid, body))
         await self.dispatcher.send_all(turn.pushes)
-        return Result(token, [reply_json(r) for r in turn.replies], turn.close_keyboard,
-                      self.engine.db.outbox_last_id(NAME, token))
+        # No outbox position here: messages waiting in the outbox (a reminder) are read by the stream or the inbox
+        # from the position the widget last saw, so a reply can never make the widget skip them.
+        return Result(token, [reply_json(r) for r in turn.replies], turn.close_keyboard)
 
     # ---------- later messages ----------
     async def send(self, out: Outbound) -> None:
-        """Called by the dispatcher (reminders, waiting-list offers ...): keep it in the outbox and wake the stream."""
+        """Called by the dispatcher (reminders, waiting-list offers ...): keep it in the outbox and wake the stream.
+        out.chat is the visitor id, as stored with the appointment."""
         db, now = self.engine.db, self.engine.now()
         db.outbox_add(NAME, out.chat, reply_json(out.reply), now)
         db.outbox_prune(now - timedelta(days=OUTBOX_DAYS))
         for ev in list(self.waiters.get(out.chat, ())):
             ev.set()
 
-    def pending(self, token: str, after: int) -> list[tuple[int, dict]]:
-        return self.engine.db.outbox_after(NAME, token, max(0, after))
+    def pending(self, vid: str, after: int) -> list[tuple[int, dict]]:
+        return self.engine.db.outbox_after(NAME, vid, max(0, after))
 
-    def watch(self, token: str) -> asyncio.Event:
+    def watch(self, vid: str) -> asyncio.Event:
         ev = asyncio.Event()
-        self.waiters[token].add(ev)
+        self.waiters[vid].add(ev)
         return ev
 
-    def unwatch(self, token: str, ev: asyncio.Event) -> None:
-        self.waiters[token].discard(ev)
-        if not self.waiters[token]:
-            del self.waiters[token]
+    def unwatch(self, vid: str, ev: asyncio.Event) -> None:
+        self.waiters[vid].discard(ev)
+        if not self.waiters[vid]:
+            del self.waiters[vid]

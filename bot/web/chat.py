@@ -1,7 +1,7 @@
 """HTTP routes of the website chat (thin: everything is decided by bot.channels.webchat and the engine).
 
 POST /chat/api/send     {"text": "..."} or {"action": "svc:checkup"}, optional "lang"
-                        -> {"token", "replies": [...], "close_keyboard", "last_id"}
+                        -> {"token", "replies": [...], "close_keyboard"}
 GET  /chat/api/stream   Server-Sent Events with messages that arrive later (reminders ...). Each event's id is its
                         outbox id; send it back as `Last-Event-ID` (or ?after=) to continue without gaps. The widget
                         reads it with fetch(), because EventSource cannot send the X-Chat-Token header.
@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 
 from aiohttp import web
 
@@ -40,9 +41,17 @@ def _error(err: ChatError) -> web.Response:
     return web.json_response({"error": err.code}, status=err.status, headers=NO_STORE)
 
 
+MAX_ID = 2 ** 63 - 1     # largest SQLite integer
+_ID = re.compile(r"[0-9]{1,19}")
+
+
 def _after(request: web.Request) -> int:
+    """Outbox position from Last-Event-ID or ?after=. Only ASCII digits up to SQLite's largest integer;
+    anything else ("²", "-1", 25 digits) is refused with 400 instead of failing later."""
     raw = request.headers.get("Last-Event-ID") or request.query.get("after") or "0"
-    return int(raw) if raw.isdigit() else 0
+    if not _ID.fullmatch(raw) or int(raw) > MAX_ID:
+        raise ChatError(400, "bad_after")
+    return int(raw)
 
 
 class ChatRoutes:
@@ -68,43 +77,45 @@ class ChatRoutes:
             res = await self.chat.handle(request.headers.get(HEADER), body, client_ip(request))
         except ChatError as err:
             return _error(err)
-        return web.json_response({"token": res.token, "replies": res.replies, "close_keyboard": res.close_keyboard,
-                                  "last_id": res.last_id}, headers=NO_STORE)
+        return web.json_response({"token": res.token, "replies": res.replies, "close_keyboard": res.close_keyboard},
+                                 headers=NO_STORE)
 
     def _visitor(self, request: web.Request) -> str:
+        """The visitor id (hash of the X-Chat-Token header)."""
         if not self.chat.enabled:
             raise web.HTTPNotFound()
         return self.chat.visitor(request.headers.get(HEADER))
 
     async def inbox(self, request: web.Request) -> web.Response:
         try:
-            token = self._visitor(request)
+            vid = self._visitor(request)
+            after = _after(request)
         except ChatError as err:
             return _error(err)
-        items = [{"id": i, **payload} for i, payload in self.chat.pending(token, _after(request))]
+        items = [{"id": i, **payload} for i, payload in self.chat.pending(vid, after)]
         return web.json_response({"messages": items}, headers=NO_STORE)
 
     async def stream(self, request: web.Request) -> web.StreamResponse:
         try:
-            token = self._visitor(request)
+            vid = self._visitor(request)
+            last = _after(request)
         except ChatError as err:
             return _error(err)
-        if self.chat.streams[token] >= STREAMS_PER_VISITOR or self.open_streams >= STREAMS_TOTAL:
+        if self.chat.streams[vid] >= STREAMS_PER_VISITOR or self.open_streams >= STREAMS_TOTAL:
             return _error(ChatError(429, "too_many_streams"))
         resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store",
                                            "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"})
-        self.chat.streams[token] += 1
+        self.chat.streams[vid] += 1
         self.open_streams += 1
-        ev = self.chat.watch(token)
+        ev = self.chat.watch(vid)
         try:
             await resp.prepare(request)
             await resp.write(b"retry: 3000\n\n")
-            last = _after(request)
             loop = asyncio.get_running_loop()
             ends = loop.time() + STREAM_LIFETIME
             while loop.time() < ends:
                 ev.clear()
-                for i, payload in self.chat.pending(token, last):
+                for i, payload in self.chat.pending(vid, last):
                     data = json.dumps(payload, ensure_ascii=False)
                     await resp.write(f"id: {i}\nevent: message\ndata: {data}\n\n".encode())
                     last = i
@@ -115,10 +126,10 @@ class ChatRoutes:
         except ConnectionResetError:   # the visitor closed the page
             pass
         finally:
-            self.chat.unwatch(token, ev)
-            self.chat.streams[token] -= 1
-            if not self.chat.streams[token]:
-                del self.chat.streams[token]
+            self.chat.unwatch(vid, ev)
+            self.chat.streams[vid] -= 1
+            if not self.chat.streams[vid]:
+                del self.chat.streams[vid]
             self.open_streams -= 1
         return resp
 

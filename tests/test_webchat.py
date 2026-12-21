@@ -81,7 +81,7 @@ def test_full_booking_from_the_website_reaches_the_doctor():
     first = send(chat, {"text": "/start", "lang": "en"})
     token = first.token
     assert len(token) == 32 and engine.db.has_web_token(hash_token(token))
-    assert not engine.db.has_web_token(token)              # only the hash is stored
+    assert not engine.db.has_web_token(token)
     send(chat, {"action": "lang:en"}, token)
     res = send(chat, {"action": "svc:consult"}, token)
     assert actions(res)[:2] == ["early:2030-01-07T10:00", "other"]
@@ -92,8 +92,9 @@ def test_full_booking_from_the_website_reaches_the_doctor():
     assert res.close_keyboard and "10:00" in res.replies[0]["html"]
     res = send(chat, {"action": "confirm"}, token)
     assert "booked" in res.replies[0]["html"]
-    row = engine.db.upcoming_for_user(f"webchat:{token}", engine.now())[0]
-    assert (row["channel"], row["chat_key"], row["name"]) == ("webchat", token, "Ann Smith")
+    vid = hash_token(token)
+    row = engine.db.upcoming_for_user(f"webchat:{vid}", engine.now())[0]
+    assert (row["channel"], row["chat_key"], row["name"]) == ("webchat", vid, "Ann Smith")
     assert [(o.channel, o.chat) for o in tg.out] == [("telegram", "900")] and "Ann Smith" in tg.out[0].reply.text
 
 
@@ -169,21 +170,22 @@ def test_chat_is_off_without_the_feature():
 def test_later_messages_wait_in_the_outbox():
     engine, chat, _ = setup()
     token = send(chat, {"text": "hi"}).token
-    asyncio.run(chat.dispatcher.send_all([Outbound("webchat", token, Reply("Reminder <b>tomorrow</b>", [[Button("I'll come", "att:1")]]))]))
-    items = chat.pending(token, 0)
+    vid = hash_token(token)
+    asyncio.run(chat.dispatcher.send_all([Outbound("webchat", vid, Reply("Reminder <b>tomorrow</b>", [[Button("I'll come", "att:1")]]))]))
+    items = chat.pending(vid, 0)
     assert len(items) == 1 and items[0][1]["html"] == "Reminder <b>tomorrow</b>"
-    assert chat.pending(token, items[0][0]) == []
+    assert chat.pending(vid, items[0][0]) == []
     assert chat.pending("someone-else", 0) == []
-    engine.db.outbox_add("webchat", token, {"html": "old"}, engine.now() - timedelta(days=8))
-    asyncio.run(chat.send(Outbound("webchat", token, Reply("new"))))
-    assert [p["html"] for _, p in chat.pending(token, 0)] == ["Reminder <b>tomorrow</b>", "new"]   # older than 7 days pruned
+    engine.db.outbox_add("webchat", vid, {"html": "old"}, engine.now() - timedelta(days=8))
+    asyncio.run(chat.send(Outbound("webchat", vid, Reply("new"))))
+    assert [p["html"] for _, p in chat.pending(vid, 0)] == ["Reminder <b>tomorrow</b>", "new"]   # older than 7 days pruned
 
 
 def test_reminders_for_website_bookings_go_to_the_outbox():
     engine, chat, _ = setup()
-    token = send(chat, {"text": "hi", "lang": "en"}).token
+    vid = hash_token(send(chat, {"text": "hi", "lang": "en"}).token)
     start = datetime(2030, 1, 9, 10, 0)
-    engine.db.book(user_key=f"webchat:{token}", channel="webchat", chat_key=token, lang="en", service_id="consult",
+    engine.db.book(user_key=f"webchat:{vid}", channel="webchat", chat_key=vid, lang="en", service_id="consult",
                    start=start, end=start + timedelta(minutes=30), name="Ann", phone="+1", now=engine.now())
 
     class DayBefore(Clock):
@@ -192,9 +194,9 @@ def test_reminders_for_website_bookings_go_to_the_outbox():
 
     outs = DayBefore(engine.c, engine.db, owners=engine.owners).tick()
     web = [o for o in outs if o.channel == "webchat"]
-    assert web and web[0].chat == token
+    assert web and web[0].chat == vid
     asyncio.run(chat.dispatcher.send_all(web))
-    msg = chat.pending(token, 0)[0][1]
+    msg = chat.pending(vid, 0)[0][1]
     assert any(b["action"].startswith("att:") for row in msg["buttons"] for b in row)   # "Will you come?" buttons
 
 
@@ -222,7 +224,7 @@ def test_http_send_issues_a_token_and_answers(server):
         r = await client.post("/chat/api/send", json={"text": "/start", "lang": "ru"})
         assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
         data = await r.json()
-        assert len(data["token"]) == 32 and data["replies"][0]["buttons"] and data["last_id"] == 0
+        assert len(data["token"]) == 32 and data["replies"][0]["buttons"] and "last_id" not in data
         r = await client.post("/chat/api/send", json={"action": "lang:en"}, headers={"X-Chat-Token": data["token"]})
         assert (await r.json())["token"] == data["token"]
     run(server["app"], s)
@@ -251,15 +253,16 @@ def test_http_inbox_and_stream(server, monkeypatch):
     async def s(client):
         token = (await (await client.post("/chat/api/send", json={"text": "hi"})).json())["token"]
         h = {"X-Chat-Token": token}
-        await chat.send(Outbound("webchat", token, Reply("first")))
-        first_id = chat.pending(token, 0)[0][0]
+        vid = hash_token(token)
+        await chat.send(Outbound("webchat", vid, Reply("first")))
+        first_id = chat.pending(vid, 0)[0][0]
         inbox = await (await client.get("/chat/api/inbox?after=0", headers=h)).json()
         assert [(m["id"], m["html"]) for m in inbox["messages"]] == [(first_id, "first")]
 
         r = await client.get("/chat/api/stream", headers={**h, "Last-Event-ID": str(first_id)})
         assert r.headers["Content-Type"].startswith("text/event-stream") and r.headers["X-Accel-Buffering"] == "no"
         await asyncio.sleep(0.05)
-        await chat.send(Outbound("webchat", token, Reply("second")))      # arrives while the stream is open
+        await chat.send(Outbound("webchat", vid, Reply("second")))      # arrives while the stream is open
         body = (await r.read()).decode()
         assert "first" not in body and '"html": "second"' in body and f"id: {first_id + 1}" in body
         assert ": ping" in body and body.startswith("retry: 3000")
@@ -332,7 +335,7 @@ def test_http_booking_and_cancellation(server):
         assert len(cxl) == 1
         done = await _post(client, {"action": cxl[0]}, ann)
         assert "cancelled" in done["replies"][0]["html"].lower()
-        assert engine.db.upcoming_for_user(f"webchat:{ann}", engine.now()) == []
+        assert engine.db.upcoming_for_user(f"webchat:{hash_token(ann)}", engine.now()) == []
         assert [o.reply.text for o in tg.out][-1].count("Ann Smith") == 1        # the doctor heard about the cancellation
         assert len(tg.out) == 2                                                    # new booking + cancellation
     run(server["app"], s)
@@ -345,8 +348,8 @@ def test_http_one_patient_cannot_see_or_cancel_anothers(server, monkeypatch):
 
     async def s(client):
         ann = await _book_ann(client)
-        appt_id = engine.db.upcoming_for_user(f"webchat:{ann}", engine.now())[0]["id"]
-        await chat.send(Outbound("webchat", ann, Reply("Private note for Ann")))
+        appt_id = engine.db.upcoming_for_user(f"webchat:{hash_token(ann)}", engine.now())[0]["id"]
+        await chat.send(Outbound("webchat", hash_token(ann), Reply("Private note for Ann")))
         bob = (await _post(client, {"text": "/start", "lang": "en"}))["token"]
         hb = {"X-Chat-Token": bob}
 
@@ -378,7 +381,7 @@ def test_http_reminder_reaches_the_website_patient_by_stream_and_by_polling(serv
 
     async def s(client):
         ann = (await _post(client, {"text": "/start", "lang": "en"}))["token"]
-        engine.db.book(user_key=f"webchat:{ann}", channel="webchat", chat_key=ann, lang="en", service_id="consult",
+        engine.db.book(user_key=f"webchat:{hash_token(ann)}", channel="webchat", chat_key=hash_token(ann), lang="en", service_id="consult",
                        start=start, end=start + timedelta(minutes=30), name="Ann", phone="+1", now=engine.now())
         h = {"X-Chat-Token": ann}
         r = await client.get("/chat/api/stream", headers={**h, "Last-Event-ID": "0"})
@@ -395,4 +398,109 @@ def test_http_reminder_reaches_the_website_patient_by_stream_and_by_polling(serv
         att = next(b["action"] for row in polled[0]["buttons"] for b in row if b["action"].startswith("att:"))
         await _post(client, {"action": att}, ann)
         assert engine.db.get(int(att.split(":")[1]))["confirmed"]
+    run(server["app"], s)
+
+
+# ---------- review fixes ----------
+def test_raw_token_is_stored_nowhere(server):
+    """The token is a password for the patient's chat: only its hash may reach the database."""
+    engine, chat = server["engine"], server["chat"]
+
+    class DayBefore(Clock):
+        def now(self):
+            return datetime(2030, 1, 9, 10, 0) - timedelta(hours=23)
+
+    async def s(client):
+        ann = await _book_ann(client)                                         # appointment, contacts, doctor alert
+        await _post(client, {"action": "lang:en"}, ann)                       # contacts row
+        await _post(client, {"action": "my"}, ann)
+        bob = (await _post(client, {"action": "svc:consult", "lang": "ru"}))["token"]
+        await _post(client, {"action": "early:2030-01-07T11:00"}, bob)        # Bob stays in the middle: a session row
+        vid = hash_token(ann)
+        start = datetime(2030, 1, 9, 10, 0)
+        engine.db.book(user_key=f"webchat:{vid}", channel="webchat", chat_key=vid, lang="en", service_id="consult",
+                       start=start, end=start + timedelta(minutes=30), name="Ann", phone="+1", now=engine.now())
+        await chat.dispatcher.send_all(DayBefore(engine.c, engine.db, owners=engine.owners).tick())   # outbox row
+        assert chat.pending(vid, 0)
+        return ann, bob
+
+    ann, bob = run(server["app"], s)
+    dump = "\n".join(engine.db.db.iterdump())
+    tables = [r[0] for r in engine.db.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    assert {"appointments", "contacts", "sessions", "outbox", "web_tokens"} <= set(tables)
+    for token in (ann, bob):
+        assert token not in dump
+        assert hash_token(token) in dump
+    for table, col in [("appointments", "user_key"), ("appointments", "chat_key"), ("outbox", "chat_key"),
+                       ("sessions", "user_key"), ("contacts", "user_key")]:
+        values = [r[0] for r in engine.db.db.execute(f"SELECT {col} FROM {table} WHERE {col} LIKE '%' || ? || '%' "
+                                                     f"OR {col} LIKE '%' || ? || '%'", (hash_token(ann), hash_token(bob)))]
+        assert values, (table, col)
+
+
+def test_http_reminder_is_not_skipped_when_the_patient_writes_first(server):
+    """A reminder waits in the outbox; the patient sends a message before the widget reads it; it still arrives."""
+    engine, chat = server["engine"], server["chat"]
+    start = datetime(2030, 1, 9, 10, 0)
+
+    class DayBefore(Clock):
+        def now(self):
+            return start - timedelta(hours=23)
+
+    async def s(client):
+        ann = (await _post(client, {"text": "/start", "lang": "en"}))["token"]
+        vid = hash_token(ann)
+        engine.db.book(user_key=f"webchat:{vid}", channel="webchat", chat_key=vid, lang="en", service_id="consult",
+                       start=start, end=start + timedelta(minutes=30), name="Ann", phone="+1", now=engine.now())
+        assert await chat.dispatcher.send_all(DayBefore(engine.c, engine.db, owners=engine.owners).tick()) >= 1
+        answer = await _post(client, {"action": "my"}, ann)                  # the patient writes before reading
+        assert set(answer) == {"token", "replies", "close_keyboard"}          # nothing that moves the widget's position
+        h = {"X-Chat-Token": ann}
+        polled = (await (await client.get("/chat/api/inbox?after=0", headers=h)).json())["messages"]
+        assert len(polled) == 1 and "Will you come" in polled[0]["html"]
+        r = await client.get("/chat/api/stream", headers={**h, "Last-Event-ID": "0"})
+        body = (await r.read()).decode()
+        assert "Will you come" in body and f"id: {polled[0]['id']}" in body
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(chat_mod, "STREAM_LIFETIME", 0.3)
+        mp.setattr(chat_mod, "HEARTBEAT", 0.1)
+        run(server["app"], s)
+
+
+def test_rate_limit_forgets_idle_keys():
+    t = [0.0]
+    rl = RateLimit(5, 60, clock=lambda: t[0])
+    for i in range(5000):                       # 5000 visitors or IPs, each seen once
+        rl.allow(f"ip{i}")
+    assert len(rl.hits) == 5000
+    t[0] = 30
+    rl.allow("late")
+    assert len(rl.hits) == 5001                 # still inside the window: kept
+    t[0] = 61
+    rl.allow("new")
+    assert set(rl.hits) == {"late", "new"}      # older than the window: forgotten
+    t[0] = 200
+    rl.allow("x")
+    assert set(rl.hits) == {"x"}
+
+
+@pytest.mark.parametrize("value", ["²", "٣", "-1", "1e3", "abc", " 5", "99999999999999999999999", str(2 ** 63)])
+def test_http_bad_position_is_refused_not_a_crash(server, value):
+    async def s(client):
+        token = (await _post(client, {"text": "hi"}))["token"]
+        h = {"X-Chat-Token": token}
+        for path in ["/chat/api/inbox", "/chat/api/stream"]:
+            r = await client.get(path, params={"after": value}, headers=h)
+            assert r.status == 400 and (await r.json())["error"] == "bad_after", (path, value)
+            if value.isascii() and value == value.strip():   # HTTP itself trims spaces around header values
+                r = await client.get(path, headers={**h, "Last-Event-ID": value})
+                assert r.status == 400, (path, value)
+    run(server["app"], s)
+
+
+def test_http_largest_position_is_fine(server):
+    async def s(client):
+        token = (await _post(client, {"text": "hi"}))["token"]
+        r = await client.get("/chat/api/inbox", params={"after": str(2 ** 63 - 1)}, headers={"X-Chat-Token": token})
+        assert r.status == 200 and (await r.json())["messages"] == []
     run(server["app"], s)

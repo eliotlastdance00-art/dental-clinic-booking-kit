@@ -338,10 +338,5 @@ class Storage:
                                "ORDER BY id LIMIT ?", (channel, chat_key, after, limit)).fetchall()
         return [(int(r["id"]), json.loads(r["payload"])) for r in rows]
 
-    def outbox_last_id(self, channel: str, chat_key: str) -> int:
-        row = self.db.execute("SELECT MAX(id) AS m FROM outbox WHERE channel = ? AND chat_key = ?",
-                              (channel, chat_key)).fetchone()
-        return int(row["m"] or 0)
-
     def outbox_prune(self, before: datetime) -> int:
         return self.db.execute("DELETE FROM outbox WHERE created_at < ?", (before.strftime(FMT),)).rowcount
