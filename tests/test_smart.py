@@ -5,21 +5,22 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from bot.app import ANY, ClinicBot
+from bot.app import ClinicBot
 from bot.config import ConfigError, load_clinic, validate
 from bot.money import convert, fmt, price_text
-from bot.slots import bookable_days, earliest_slot, free_by_time, is_holiday
+from bot.slots import bookable_days, earliest_slot, free_times, is_holiday
 from bot.stats import compute, to_csv
 from bot.storage import Storage
+from helpers import general_clinic
 
-CLINIC = load_clinic()
+CLINIC = general_clinic()
 CUR = CLINIC["currency"]
-NO_BUSY = lambda doctor, day: []
-NOT_BLOCKED = lambda doctor, day: False
+NO_BUSY = lambda day: []
+NOT_BLOCKED = lambda day: False
 
 
-def book(db, start, service="checkup", doctor="leyla", user=1, minutes=30, created=datetime(2030, 1, 1, 8, 0)):
-    return db.book(user_id=user, chat_id=user, lang="en", service_id=service, doctor_id=doctor, start=start,
+def book(db, start, service="checkup", user=1, minutes=30, created=datetime(2030, 1, 1, 8, 0)):
+    return db.book(user_id=user, chat_id=user, lang="en", service_id=service, start=start,
                    end=start + timedelta(minutes=minutes), name="Ann", phone="+99361234567", now=created)
 
 
@@ -54,43 +55,36 @@ def test_public_holidays_are_closed():
 
 def test_earliest_slot_respects_notice_and_busy():
     now = datetime(2030, 1, 7, 9, 0)  # Monday 09:00, notice 60 min
-    busy = lambda d, day: [(datetime(2030, 1, 7, 10, 0), datetime(2030, 1, 7, 10, 30))] if d == "leyla" else []
-    t, doc = earliest_slot(CLINIC, "cleaning", ["leyla"], busy, NOT_BLOCKED, now)
-    assert (t, doc) == (datetime(2030, 1, 7, 10, 30), "leyla")
+    busy = lambda day: [(datetime(2030, 1, 7, 10, 0), datetime(2030, 1, 7, 10, 30))]
+    assert earliest_slot(CLINIC, "cleaning", busy, NOT_BLOCKED, now) == datetime(2030, 1, 7, 10, 30)
 
 
-def test_any_doctor_spreads_load_and_skips_blocked():
-    day = date(2030, 1, 7)
-    now = datetime(2030, 1, 6, 12, 0)
-    busy = lambda d, _: [(datetime(2030, 1, 7, 15, 0), datetime(2030, 1, 7, 16, 0))] if d == "leyla" else []
-    free = free_by_time(CLINIC, day, "checkup", ["leyla", "murat"], busy, NOT_BLOCKED, now)
-    assert free[datetime(2030, 1, 7, 9, 0)] == "murat"        # both free -> less busy doctor
-    assert free[datetime(2030, 1, 7, 15, 0)] == "murat"       # leyla busy -> murat
-    blocked = lambda d, _: d == "murat"
-    free2 = free_by_time(CLINIC, day, "checkup", ["leyla", "murat"], busy, blocked, now)
-    assert set(free2.values()) == {"leyla"} and datetime(2030, 1, 7, 15, 0) not in free2
+def test_closed_day_is_skipped():
+    now = datetime(2030, 1, 7, 18, 0)                      # Monday evening
+    blocked = lambda day: day == date(2030, 1, 8)          # doctor is away on Tuesday
+    assert free_times(CLINIC, date(2030, 1, 8), "checkup", NO_BUSY, blocked, now) == []
+    assert earliest_slot(CLINIC, "checkup", NO_BUSY, blocked, now) == datetime(2030, 1, 9, 9, 0)
 
 
 # ---------- storage: blocks, waitlist, attendance, feedback, recall ----------
-def test_blocks_per_doctor_and_whole_clinic():
+def test_closed_days():
     db = Storage(":memory:")
     day, now = date(2030, 1, 8), datetime(2030, 1, 1)
-    assert db.add_block(day, "murat", now) and not db.add_block(day, "murat", now)
-    assert db.is_blocked("murat", day) and not db.is_blocked("leyla", day)
-    db.add_block(day, None, now)
-    assert db.is_blocked("leyla", day)
-    assert db.remove_block(day, None) and not db.is_blocked("leyla", day)
+    assert db.add_block(day, now) and not db.add_block(day, now)
+    assert db.is_blocked(day) and not db.is_blocked(date(2030, 1, 9))
+    assert [r["day"] for r in db.blocks_from(date(2030, 1, 1))] == ["2030-01-08"]
+    assert db.remove_block(day) and not db.is_blocked(day)
 
 
 def test_waitlist_matching():
     db = Storage(":memory:")
     day, now = date(2030, 1, 8), datetime(2030, 1, 1)
     kw = dict(chat_id=1, lang="en", service_id="checkup", day=day, now=now)
-    assert db.add_waitlist(user_id=1, doctor_id=None, **kw)
-    assert not db.add_waitlist(user_id=1, doctor_id=None, **kw)   # no duplicates
-    db.add_waitlist(user_id=2, doctor_id="murat", **kw)
-    assert [w["user_id"] for w in db.waiting_for(day, "leyla")] == [1]
-    assert [w["user_id"] for w in db.waiting_for(day, "murat")] == [1, 2]
+    assert db.add_waitlist(user_id=1, **kw)
+    assert not db.add_waitlist(user_id=1, **kw)   # no duplicates
+    db.add_waitlist(user_id=2, **kw)
+    assert [w["user_id"] for w in db.waiting_for(day)] == [1, 2]
+    assert db.waiting_for(date(2030, 1, 9)) == []
 
 
 def test_attendance_and_rating_once():
@@ -182,7 +176,7 @@ def test_cancellation_notifies_waitlist():
     db = Storage(":memory:")
     day = date(2030, 1, 8)
     appt = book(db, datetime(2030, 1, 8, 10, 0), user=1)
-    db.add_waitlist(user_id=7, chat_id=7, lang="tk", service_id="checkup", doctor_id=None, day=day, now=datetime(2030, 1, 2))
+    db.add_waitlist(user_id=7, chat_id=7, lang="tk", service_id="checkup", day=day, now=datetime(2030, 1, 2))
     bot = FixedClock(CLINIC, db, owner_chat_id=None, now=datetime(2030, 1, 5, 9, 0))
     row = db.cancel(appt, 1, bot.now())
     ctx = FakeContext()

@@ -1,0 +1,218 @@
+{
+  "id": "pediatric",
+  "theme": "playful",
+  "title": {
+    "en": "Pediatric dentist",
+    "ru": "Детский стоматолог",
+    "tk": "Çaga diş lukmany"
+  },
+  "tagline": {
+    "en": "A dentist your child will like",
+    "ru": "Стоматолог, к которому ребёнок пойдёт с радостью",
+    "tk": "Çagaňyzyň halajak diş lukmany"
+  },
+  "subtitle": {
+    "en": "Gentle care for baby and permanent teeth, from the first visit to school age.",
+    "ru": "Бережное лечение молочных и постоянных зубов — от первого визита до школы.",
+    "tk": "Süýt we hemişelik dişler üçin ünsli bejergi — ilkinji gelişden mekdep ýaşyna çenli."
+  },
+  "services": [
+    {
+      "id": "first_visit",
+      "duration": 30,
+      "price": 50,
+      "name": {
+        "en": "First visit",
+        "ru": "Первый визит",
+        "tk": "Ilkinji geliş"
+      },
+      "description": {
+        "en": "Getting to know the doctor and a gentle check, without treatment.",
+        "ru": "Знакомство с врачом и бережный осмотр без лечения.",
+        "tk": "Lukman bilen tanyşmak we bejergisiz ünsli barlag."
+      }
+    },
+    {
+      "id": "checkup",
+      "duration": 30,
+      "price": 60,
+      "name": {
+        "en": "Check-up",
+        "ru": "Осмотр",
+        "tk": "Barlag"
+      },
+      "description": {
+        "en": "Regular check of baby and permanent teeth.",
+        "ru": "Регулярный осмотр молочных и постоянных зубов.",
+        "tk": "Süýt we hemişelik dişleriň yzygiderli barlagy."
+      },
+      "recall_months": 6
+    },
+    {
+      "id": "fluoride",
+      "duration": 20,
+      "price": 60,
+      "name": {
+        "en": "Fluoride varnish",
+        "ru": "Покрытие фторлаком",
+        "tk": "Ftor lagy bilen örtmek"
+      },
+      "description": {
+        "en": "Protects enamel from decay.",
+        "ru": "Защищает эмаль от кариеса.",
+        "tk": "Emaly kariýesden goraýar."
+      },
+      "recall_months": 6
+    },
+    {
+      "id": "sealing",
+      "duration": 30,
+      "price": 90,
+      "name": {
+        "en": "Fissure sealing (one tooth)",
+        "ru": "Герметизация фиссур (один зуб)",
+        "tk": "Diş çukurjyklaryny ýapmak (bir diş)"
+      },
+      "description": {
+        "en": "Seals deep grooves on new molars.",
+        "ru": "Закрывает глубокие бороздки на новых зубах.",
+        "tk": "Täze azy dişleriň çuň çukurjyklaryny ýapýar."
+      }
+    },
+    {
+      "id": "baby_filling",
+      "duration": 45,
+      "price": 120,
+      "name": {
+        "en": "Baby tooth filling",
+        "ru": "Пломба на молочный зуб",
+        "tk": "Süýt dişe plomba"
+      },
+      "description": {
+        "en": "Quick, gentle filling for baby teeth.",
+        "ru": "Быстрая и бережная пломба.",
+        "tk": "Çalt we ünsli plomba."
+      }
+    },
+    {
+      "id": "baby_extraction",
+      "duration": 30,
+      "price": 90,
+      "name": {
+        "en": "Baby tooth removal",
+        "ru": "Удаление молочного зуба",
+        "tk": "Süýt dişi çekmek"
+      },
+      "description": {
+        "en": "When a baby tooth must come out early.",
+        "ru": "Когда молочный зуб нужно удалить раньше времени.",
+        "tk": "Süýt dişi wagtyndan öň çekmeli bolanda."
+      }
+    }
+  ],
+  "symptoms": [
+    {
+      "id": "pain",
+      "urgent": false,
+      "label": {
+        "en": "My child has toothache",
+        "ru": "У ребёнка болит зуб",
+        "tk": "Çagamyň dişi agyrýar"
+      },
+      "services": [
+        "checkup",
+        "baby_filling"
+      ]
+    },
+    {
+      "id": "spots",
+      "urgent": false,
+      "label": {
+        "en": "Dark spots on teeth",
+        "ru": "Тёмные пятна на зубах",
+        "tk": "Dişlerde garamtyl tegmiller"
+      },
+      "services": [
+        "checkup",
+        "baby_filling",
+        "fluoride"
+      ]
+    },
+    {
+      "id": "afraid",
+      "urgent": false,
+      "label": {
+        "en": "My child is afraid of dentists",
+        "ru": "Ребёнок боится стоматолога",
+        "tk": "Çagam diş lukmanyndan gorkýar"
+      },
+      "services": [
+        "first_visit"
+      ]
+    },
+    {
+      "id": "new_molars",
+      "urgent": false,
+      "label": {
+        "en": "New molars came in (age 6+)",
+        "ru": "Прорезались новые зубы (6+ лет)",
+        "tk": "Täze azy dişler çykdy (6+ ýaş)"
+      },
+      "services": [
+        "sealing",
+        "checkup"
+      ]
+    },
+    {
+      "id": "injury",
+      "urgent": true,
+      "label": {
+        "en": "Knocked or broken tooth",
+        "ru": "Ушиб или скол зуба",
+        "tk": "Diş urlupdyr ýa-da döwülipdir"
+      },
+      "services": [
+        "checkup"
+      ]
+    },
+    {
+      "id": "swelling",
+      "urgent": true,
+      "label": {
+        "en": "Swelling on the gum or face",
+        "ru": "Отёк десны или щеки",
+        "tk": "Diş etinde ýa-da ýüzde çiş"
+      },
+      "services": [
+        "checkup",
+        "baby_extraction"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": {
+        "en": "When should the first visit be?",
+        "ru": "Когда первый визит к стоматологу?",
+        "tk": "Ilkinji gezek haçan gelmeli?"
+      },
+      "a": {
+        "en": "Around the first birthday or when the first teeth appear.",
+        "ru": "Примерно в год или когда появились первые зубы.",
+        "tk": "Takmynan bir ýaşynda ýa-da ilkinji dişleri çykanda."
+      }
+    },
+    {
+      "q": {
+        "en": "Should baby teeth be treated if they fall out anyway?",
+        "ru": "Нужно ли лечить молочные зубы, если они всё равно выпадут?",
+        "tk": "Süýt dişler düşjek bolsa, olary bejermelimi?"
+      },
+      "a": {
+        "en": "Yes. Decay in baby teeth hurts and can damage the permanent teeth underneath.",
+        "ru": "Да. Кариес молочных зубов болит и может повредить постоянные зубы.",
+        "tk": "Hawa. Süýt dişleriň kariýesi agyrýar we astyndaky hemişelik dişlere zyýan berip biler."
+      }
+    }
+  ]
+}
