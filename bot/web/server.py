@@ -34,8 +34,9 @@ def _locales() -> dict[str, dict]:
 
 class AdminApp:
     def __init__(self, store: SettingsStore, auth: Auth, *, site_dir: Path, uploads_dir: Path,
-                 health: Callable[[], dict] | None = None, secure_cookie: bool = False):
+                 health: Callable[[], dict] | None = None, secure_cookie: bool = False, chat=None):
         self.store, self.auth = store, auth
+        self.chat = chat                      # WebChatChannel, or None when the bot is not running (python -m bot web)
         self.site_dir, self.uploads = Path(site_dir), Path(uploads_dir)
         self.health = health
         self.secure_cookie = secure_cookie
@@ -85,6 +86,8 @@ class AdminApp:
                     return self._headers(web.Response(text="Forbidden", status=403), True)
                 request[FORM] = data
         resp = await handler(request)
+        if resp.prepared:                     # a stream (website chat) sets its own headers before it starts
+            return resp
         return self._headers(resp, is_admin)
 
     @staticmethod
@@ -275,6 +278,9 @@ class AdminApp:
         app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
         app.router.add_get("/health", self.health_json)
+        if self.chat is not None:
+            from .chat import ChatRoutes
+            ChatRoutes(self.chat).register(app)
         app.router.add_get("/", self.index)
         if self.site_dir.is_dir():
             app.router.add_static("/", self.site_dir, show_index=False, follow_symlinks=False)

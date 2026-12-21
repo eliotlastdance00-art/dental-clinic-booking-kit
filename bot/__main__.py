@@ -70,7 +70,7 @@ def setup_mode() -> None:
 class Web:
     """Admin panel + public website on the bot's event loop (only when WEB_PORT is set or `python -m bot web`)."""
 
-    def __init__(self, engine: Engine | None, health: Health | None):
+    def __init__(self, engine: Engine | None, health: Health | None, chat=None):
         from .admin.auth import Auth
         from .admin.store import SettingsStore, data_dir
         from .web.site_builder import build_site
@@ -87,6 +87,7 @@ class Web:
 
         self.store = SettingsStore(on_saved=on_saved)
         self.health = health
+        self.chat = chat
         self._build = lambda: build_site(self.site_dir, self.store.resolved(), self.uploads)
 
     def login_link(self) -> str:
@@ -98,7 +99,8 @@ class Web:
         from .web.server import AdminApp
         await asyncio.get_running_loop().run_in_executor(None, self._build)
         app = AdminApp(self.store, self.auth, site_dir=self.site_dir, uploads_dir=self.uploads,
-                       health=self.health.report if self.health else None, secure_cookie=self.base.startswith("https://")).app()
+                       health=self.health.report if self.health else None, secure_cookie=self.base.startswith("https://"),
+                       chat=self.chat).app()
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, self.host, self.port).start()
@@ -142,7 +144,12 @@ def main() -> None:
         return
     engine = build_engine()
     health = Health(engine)
-    web = Web(engine, health) if os.getenv("WEB_PORT", "").strip() else None
+    dispatcher = Dispatcher()
+    web = None
+    if os.getenv("WEB_PORT", "").strip():
+        from .channels.webchat import WebChatChannel
+        # the website chat answers only when the doctor's plan includes it (feature "web_chat")
+        web = Web(engine, health, chat=WebChatChannel(engine, dispatcher))
     if web:
         engine.admin_link = web.login_link
 
@@ -154,7 +161,7 @@ def main() -> None:
             await web.start()
 
     app = Application.builder().token(token).post_init(post_init).build()
-    TelegramChannel(engine, Dispatcher()).register(app)
+    TelegramChannel(engine, dispatcher).register(app)
 
     monitor = os.getenv("MONITOR_URL", "").strip()
     if monitor and app.job_queue:

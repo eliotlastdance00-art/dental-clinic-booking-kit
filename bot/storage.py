@@ -59,8 +59,20 @@ CREATE TABLE IF NOT EXISTS sessions (
     state      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS web_tokens (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel    TEXT NOT NULL,
+    chat_key   TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_appt_start ON appointments (start);
 CREATE INDEX IF NOT EXISTS idx_appt_user ON appointments (user_id, start);
+CREATE INDEX IF NOT EXISTS idx_outbox_chat ON outbox (channel, chat_key, id);
 """
 
 
@@ -306,3 +318,25 @@ class Storage:
 
     def all_appointments(self) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM appointments ORDER BY start").fetchall()
+
+    # ---- website chat: anonymous visitor tokens (stored hashed) ----
+    def add_web_token(self, token_hash: str, now: datetime) -> None:
+        self.db.execute("INSERT OR IGNORE INTO web_tokens (token_hash, created_at) VALUES (?, ?)",
+                        (token_hash, now.strftime(FMT)))
+
+    def has_web_token(self, token_hash: str) -> bool:
+        return self.db.execute("SELECT 1 FROM web_tokens WHERE token_hash = ?", (token_hash,)).fetchone() is not None
+
+    # ---- outbox: messages for channels without push (website chat), read by the visitor's next connection ----
+    def outbox_add(self, channel: str, chat_key: str, payload: dict, now: datetime) -> int:
+        cur = self.db.execute("INSERT INTO outbox (channel, chat_key, payload, created_at) VALUES (?, ?, ?, ?)",
+                              (channel, chat_key, json.dumps(payload, ensure_ascii=False), now.strftime(FMT)))
+        return int(cur.lastrowid)
+
+    def outbox_after(self, channel: str, chat_key: str, after: int, limit: int = 50) -> list[tuple[int, dict]]:
+        rows = self.db.execute("SELECT id, payload FROM outbox WHERE channel = ? AND chat_key = ? AND id > ? "
+                               "ORDER BY id LIMIT ?", (channel, chat_key, after, limit)).fetchall()
+        return [(int(r["id"]), json.loads(r["payload"])) for r in rows]
+
+    def outbox_prune(self, before: datetime) -> int:
+        return self.db.execute("DELETE FROM outbox WHERE created_at < ?", (before.strftime(FMT),)).rowcount
