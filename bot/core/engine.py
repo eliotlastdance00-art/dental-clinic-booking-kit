@@ -55,6 +55,8 @@ class Engine:
         self.db = storage
         self.owners = [(ch, str(chat)) for ch, chat in (owners or [])]
         self.admin_link = admin_link        # makes a one-time admin login URL; None when the panel is off
+        self.claim = None                   # ClaimCode while the bot has no owner yet (first run)
+        self.on_owner = None                # callback(channel, chat) to persist a newly claimed owner
         self.last_tick_at: datetime | None = None   # read by the health check
         self.reload(clinic)
 
@@ -186,6 +188,8 @@ class Engine:
                 ctx.say(self.t(self.owner_lang, "not_in_plan"))
                 return
             owner_cmds[cmd]()
+        elif cmd == "/claim":
+            self.claim_owner(ctx, arg)
         elif cmd == "/start" and arg.startswith("book"):
             preset = arg[5:] if arg.startswith("book_") else None
             self.book_start(ctx, preset)
@@ -624,6 +628,17 @@ class Engine:
     def stats_cmd(self, ctx: _Ctx, arg: str) -> None:
         days = int(arg) if arg.isdigit() else 30
         ctx.say(self.stats_text(max(1, min(days, 365))))
+
+    def claim_owner(self, ctx: _Ctx, code: str) -> None:
+        """First run: the doctor proves they control the server by sending the code shown in the setup page."""
+        if self.owners or not self.claim or not self.claim.check(code):
+            ctx.say(self.t(ctx.lang, "claim_failed"))
+            return
+        self.owners = [(ctx.inc.channel, ctx.inc.chat)]
+        self.claim = None
+        if self.on_owner:
+            self.on_owner(ctx.inc.channel, ctx.inc.chat)
+        ctx.say(self.t(ctx.lang, "claim_done"))
 
     def admin_cmd(self, ctx: _Ctx) -> None:
         url = self.admin_link() if self.admin_link else None

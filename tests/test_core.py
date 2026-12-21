@@ -51,7 +51,7 @@ def _fields(s):
 def test_locales_have_same_keys_and_placeholders(lang):
     base, other = _locale("en"), _locale(lang)
     assert len(other["weekdays_short"]) == 7 and len(other["months_short"]) == 12
-    for section in ("site", "bot", "admin"):
+    for section in ("site", "bot", "admin", "setup"):
         assert set(base[section]) == set(other[section]), f"{lang}.{section} keys differ from en"
         for key, value in base[section].items():
             assert _fields(value) == _fields(other[section][key]), f"{lang}.{section}.{key} placeholders differ"

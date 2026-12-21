@@ -21,13 +21,50 @@ log = logging.getLogger("dental-bot")
 
 
 def build_engine() -> Engine:
+    from .admin.secrets import ClaimCode, Secrets
     try:
         clinic = load_clinic()
     except ConfigError as e:
         sys.exit(f"Config error: {e}")
-    owner = os.getenv("OWNER_CHAT_ID", "").strip()
+    secrets = Secrets()
+    owner = secrets.owner()
     owners = [("telegram", owner)] if owner else []
-    return Engine(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), owners)
+    engine = Engine(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), owners)
+    if not owner:
+        saved = secrets.load()
+        claim = (ClaimCode.restore(saved["claim_code"], saved["claim_expires"]) if saved.get("claim_code") else ClaimCode())
+        engine.claim = claim
+        engine.on_owner = lambda channel, chat: secrets.update(owner_chat_id=chat, claim_code=None, claim_expires=None)
+        log.warning("This bot has no owner yet. Send this to the bot from the doctor's Telegram: /claim %s", claim.code)
+    return engine
+
+
+def setup_mode() -> None:
+    """No bot token yet: serve only the setup page, then restart into the full bot."""
+    import asyncio
+    from aiohttp import web
+    from .admin.secrets import Secrets
+    from .admin.store import SettingsStore
+    from .web.setup import SetupApp
+    port, host = int(os.getenv("WEB_PORT", "8080")), os.getenv("WEB_HOST", "127.0.0.1")
+    base = os.getenv("ADMIN_BASE_URL", f"http://{host}:{port}")
+
+    def restart() -> None:
+        logging.info("Bot token saved, restarting into the full bot")
+        os.execv(sys.executable, [sys.executable, "-m", "bot", *sys.argv[1:]])
+
+    setup = SetupApp(SettingsStore(), Secrets(), on_done=restart)
+
+    async def run() -> None:
+        runner = web.AppRunner(setup.app())
+        await runner.setup()
+        await web.TCPSite(runner, host, port).start()
+        print(f"\nNo Telegram bot is connected yet. Open the setup page (only you have this link):\n  {setup.link(base)}\n", flush=True)
+        await asyncio.Event().wait()
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
 
 
 class Web:
@@ -98,9 +135,11 @@ def main() -> None:
         web_only()
         return
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    from .admin.secrets import Secrets
+    token = Secrets().token()
     if not token:
-        sys.exit("TELEGRAM_BOT_TOKEN is not set. Copy .env.example to .env and fill it in.")
+        setup_mode()
+        return
     engine = build_engine()
     health = Health(engine)
     web = Web(engine, health) if os.getenv("WEB_PORT", "").strip() else None

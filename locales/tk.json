@@ -171,7 +171,9 @@
     "not_in_plan": "Bu funksiýa siziň tarifiňize girmeýär. Birikdirmek üçin üpjün edijiňiz bilen habarlaşyň.",
     "admin_link": "Dolandyryş paneliňiz. Link bir gezek, 15 minutlap işleýär.",
     "admin_open": "Paneli açmak",
-    "admin_off": "Bu serwerde dolandyryş paneli sazlanmadyk (ADMIN_BASE_URL boş)."
+    "admin_off": "Bu serwerde dolandyryş paneli sazlanmadyk (ADMIN_BASE_URL boş).",
+    "claim_done": "✅ Indi siz bu botuň eýesi. Täze ýazylyşlar we habarlar şu ýere geler. Paneli açmak üçin /admin ýazyň.",
+    "claim_failed": "Bu kod dogry däl (ýalňyş, möhleti geçen ýa-da botuň eýesi eýýäm bar)."
   },
   "admin": {
     "title": "Dolandyryş paneli",
@@ -259,5 +261,21 @@
     "err_file_size": "Faýl gaty uly.",
     "err_config": "Sazlamalar ýatda saklanmady: {msg}",
     "owner_language": "Bu paneliň we botdan gelýän habarlaryň dili"
+  },
+  "setup": {
+    "title": "Telegram botuňyzy birikdiriň",
+    "step1": "Telegram-da @BotFather-y açyň we /newbot ýazyň.",
+    "step2": "Botuňyza at we “bot” bilen gutarýan ulanyjy adyny saýlaň.",
+    "step3": "BotFather-yň iberen tokenini göçürip, şu ýere goýuň.",
+    "token_label": "Botuň tokeni",
+    "token_hint": "123456789:AA… ýaly görünýär. Diňe şu serwerde saklanýar.",
+    "check": "Barlamak we birikdirmek",
+    "bad_format": "Bu bot tokenine meňzänok. BotFather-dan setiri doly göçüriň.",
+    "rejected": "Telegram bu tokeni kabul etmedi (ýa-da bu serwerden Telegram açylmaýar). Tokeni barlaň we gaýtadan synanyşyň.",
+    "done": "Birikdirildi: {bot}. Bot işe girizilýär.",
+    "claim": "Indi botuň eýesi boluň: botuňyzy açyň we 30 minudyň içinde şu habary iberiň:",
+    "claim_hint": "Şondan soň täze ýazylyşlar we habarlar size geler, /admin bolsa paneliňizi açar.",
+    "open_bot": "Botumy açmak",
+    "closed": "Sazlaýyş ýapyk. Serweriň konsolyndaky linki ulanyň."
   }
 }
