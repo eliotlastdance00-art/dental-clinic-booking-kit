@@ -97,7 +97,7 @@ def test_bookable_days_window():
 
 # ---------------- storage ----------------
 def _book(db, start, minutes=30, user=1, now=datetime(2030, 1, 1, 8, 0)):
-    return db.book(user_id=user, chat_id=user, lang="en", service_id="checkup",
+    return db.book(user_key=f"telegram:{user}", channel="telegram", chat_key=str(user), lang="en", service_id="checkup",
                    start=start, end=start + timedelta(minutes=minutes), name="Test", phone="+99361234567", now=now)
 
 
@@ -114,10 +114,10 @@ def test_cancel_only_own_future_appointment():
     db = Storage(":memory:")
     appt = _book(db, datetime(2030, 1, 7, 10, 0))
     now = datetime(2030, 1, 6, 12, 0)
-    assert db.cancel(appt, user_id=999, now=now) is None
-    assert db.cancel(appt, user_id=1, now=now) is not None
+    assert db.cancel(appt, "telegram:999", now) is None
+    assert db.cancel(appt, "telegram:1", now) is not None
     assert db.busy(MONDAY) == []                        # slot is free again
-    assert db.upcoming_for_user(1, now) == []
+    assert db.upcoming_for_user("telegram:1", now) == []
 
 
 def test_reminders_due_once_and_skip_late_bookings():
@@ -137,24 +137,26 @@ def test_reminders_due_once_and_skip_late_bookings():
 
 def test_language_is_remembered():
     db = Storage(":memory:")
-    assert db.get_lang(5) is None
-    db.set_lang(5, "tk")
-    db.set_lang(5, "ru")
-    assert db.get_lang(5) == "ru"
+    assert db.get_lang("telegram:5") is None
+    db.set_lang("telegram:5", "tk")
+    db.set_lang("telegram:5", "ru")
+    assert db.get_lang("telegram:5") == "ru" and db.get_lang("webchat:5") is None
 
 
 # ---------------- bot wiring ----------------
 def test_phone_cleaning():
-    from bot.app import ClinicBot
-    assert ClinicBot.clean_phone("+993 61 23-45-67") == "+99361234567"
-    assert ClinicBot.clean_phone("hello") is None
-    assert ClinicBot.clean_phone("12") is None
-    assert ClinicBot.clean_phone("+993 61 <b>") is None
+    from bot.core import Engine
+    assert Engine.clean_phone("+993 61 23-45-67") == "+99361234567"
+    assert Engine.clean_phone("hello") is None
+    assert Engine.clean_phone("12") is None
+    assert Engine.clean_phone("+993 61 <b>") is None
 
 
 def test_bot_registers_handlers_without_network():
     from telegram.ext import Application
-    from bot.app import ClinicBot
+    from bot.channels import Dispatcher
+    from bot.channels.telegram import TelegramChannel
+    from bot.core import Engine
     app = Application.builder().token("123456:TEST").build()
-    ClinicBot(CLINIC, Storage(":memory:"), owner_chat_id=None).register(app)
-    assert sum(len(h) for h in app.handlers.values()) > 10
+    TelegramChannel(Engine(CLINIC, Storage(":memory:")), Dispatcher()).register(app, run_jobs=False)
+    assert sum(len(h) for h in app.handlers.values()) == 2   # buttons + messages; the engine does the routing

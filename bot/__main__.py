@@ -1,4 +1,4 @@
-"""Run the clinic bot:  python -m bot"""
+"""Run the doctor's bot:  python -m bot"""
 import logging
 import os
 import sys
@@ -6,8 +6,10 @@ import sys
 from dotenv import load_dotenv
 from telegram.ext import Application
 
-from .app import ClinicBot
+from .channels import Dispatcher
+from .channels.telegram import TelegramChannel
 from .config import ROOT, ConfigError, load_clinic
+from .core import Engine
 from .storage import Storage
 
 
@@ -26,8 +28,9 @@ def main() -> None:
         sys.exit(f"Config error: {e}")
 
     app = Application.builder().token(token).build()
-    bot = ClinicBot(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), int(owner) if owner else None)
-    bot.register(app)
+    owners = [("telegram", owner)] if owner else []
+    engine = Engine(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), owners)
+    TelegramChannel(engine, Dispatcher()).register(app)
     logging.info("Bot for %s is running. Press Ctrl+C to stop.", clinic["name"])
     app.run_polling()
 

@@ -1,8 +1,11 @@
-"""SQLite storage for patients' language choice and appointments (one doctor per database).
+"""SQLite storage: patients, conversation state, appointments, waiting list, closed days (one doctor per database).
 
-The doctor_id columns are kept so databases created by the multi-doctor version still open; new rows use DOCTOR."""
+Patients are identified by a channel-qualified key such as "telegram:123456" so the same tables serve every channel
+(Telegram, website chat, WhatsApp ...). Old columns (user_id, chat_id, doctor_id) are kept so databases created by
+earlier versions still open; they are migrated to the new columns on start."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -47,6 +50,15 @@ CREATE TABLE IF NOT EXISTS blocks (
     doctor_id  TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS contacts (
+    user_key TEXT PRIMARY KEY,
+    lang     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    user_key   TEXT PRIMARY KEY,
+    state      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_appt_start ON appointments (start);
 CREATE INDEX IF NOT EXISTS idx_appt_user ON appointments (user_id, start);
 """
@@ -69,18 +81,42 @@ class Storage:
         """Add columns introduced after the first release (safe to run on every start)."""
         have = {r["name"] for r in self.db.execute("PRAGMA table_info(appointments)")}
         for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
-                         ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0")]:
+                         ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0"),
+                         ("user_key", "TEXT"), ("channel", "TEXT"), ("chat_key", "TEXT")]:
             if col not in have:
                 self.db.execute(f"ALTER TABLE appointments ADD COLUMN {col} {ddl}")
+        have_wl = {r["name"] for r in self.db.execute("PRAGMA table_info(waitlist)")}
+        for col in ["user_key", "channel", "chat_key"]:
+            if col not in have_wl:
+                self.db.execute(f"ALTER TABLE waitlist ADD COLUMN {col} TEXT")
+        # rows written by the Telegram-only versions
+        for table in ["appointments", "waitlist"]:
+            self.db.execute(f"UPDATE {table} SET user_key = 'telegram:' || user_id, channel = 'telegram', "
+                            f"chat_key = CAST(chat_id AS TEXT) WHERE user_key IS NULL")
+        self.db.execute("INSERT OR IGNORE INTO contacts (user_key, lang) SELECT 'telegram:' || user_id, lang FROM users")
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_appt_user_key ON appointments (user_key, start)")
 
     # ---- language ----
-    def get_lang(self, user_id: int) -> str | None:
-        row = self.db.execute("SELECT lang FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    def get_lang(self, user_key: str) -> str | None:
+        row = self.db.execute("SELECT lang FROM contacts WHERE user_key = ?", (user_key,)).fetchone()
         return row["lang"] if row else None
 
-    def set_lang(self, user_id: int, lang: str) -> None:
-        self.db.execute("INSERT INTO users (user_id, lang) VALUES (?, ?) "
-                        "ON CONFLICT(user_id) DO UPDATE SET lang = excluded.lang", (user_id, lang))
+    def set_lang(self, user_key: str, lang: str) -> None:
+        self.db.execute("INSERT INTO contacts (user_key, lang) VALUES (?, ?) "
+                        "ON CONFLICT(user_key) DO UPDATE SET lang = excluded.lang", (user_key, lang))
+
+    # ---- conversation state (one open conversation per patient) ----
+    def get_session(self, user_key: str) -> dict:
+        row = self.db.execute("SELECT state FROM sessions WHERE user_key = ?", (user_key,)).fetchone()
+        return json.loads(row["state"]) if row else {}
+
+    def save_session(self, user_key: str, state: dict, now: datetime) -> None:
+        if not state:
+            self.db.execute("DELETE FROM sessions WHERE user_key = ?", (user_key,))
+            return
+        self.db.execute("INSERT INTO sessions (user_key, state, updated_at) VALUES (?, ?, ?) "
+                        "ON CONFLICT(user_key) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+                        (user_key, json.dumps(state, sort_keys=True), now.strftime(FMT)))
 
     # ---- appointments ----
     def busy(self, day: date) -> list[tuple[datetime, datetime]]:
@@ -90,7 +126,7 @@ class Storage:
                                "AND start < ? AND end > ?", (hi, lo)).fetchall()
         return [(_dt(r["start"]), _dt(r["end"])) for r in rows]
 
-    def book(self, *, user_id: int, chat_id: int, lang: str, service_id: str,
+    def book(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str,
              start: datetime, end: datetime, name: str, phone: str, now: datetime) -> int | None:
         """Insert an appointment unless it overlaps another booked one. Atomic."""
         s, e = start.strftime(FMT), end.strftime(FMT)
@@ -102,9 +138,9 @@ class Storage:
             if clash:
                 cur.execute("ROLLBACK")
                 return None
-            cur.execute("INSERT INTO appointments (user_id, chat_id, lang, service_id, doctor_id, start, end, name, phone, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (user_id, chat_id, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT)))
+            cur.execute("INSERT INTO appointments (user_id, chat_id, user_key, channel, chat_key, lang, service_id, doctor_id, "
+                        "start, end, name, phone, created_at) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT)))
             new_id = cur.lastrowid
             cur.execute("COMMIT")
             return new_id
@@ -112,14 +148,14 @@ class Storage:
             cur.execute("ROLLBACK")
             raise
 
-    def upcoming_for_user(self, user_id: int, now: datetime) -> list[sqlite3.Row]:
-        return self.db.execute("SELECT * FROM appointments WHERE user_id = ? AND status = 'booked' AND start > ? "
-                               "ORDER BY start", (user_id, now.strftime(FMT))).fetchall()
+    def upcoming_for_user(self, user_key: str, now: datetime) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? "
+                               "ORDER BY start", (user_key, now.strftime(FMT))).fetchall()
 
-    def cancel(self, appt_id: int, user_id: int, now: datetime) -> sqlite3.Row | None:
-        """Cancel a future appointment that belongs to user_id. Returns the row, or None."""
-        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_id = ? AND status = 'booked' AND start > ?",
-                              (appt_id, user_id, now.strftime(FMT))).fetchone()
+    def cancel(self, appt_id: int, user_key: str, now: datetime) -> sqlite3.Row | None:
+        """Cancel a future appointment that belongs to user_key. Returns the row, or None."""
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_key = ? AND status = 'booked' AND start > ?",
+                              (appt_id, user_key, now.strftime(FMT))).fetchone()
         if row:
             self.db.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ?", (appt_id,))
         return row
@@ -156,9 +192,9 @@ class Storage:
         self.db.execute("UPDATE appointments SET reminders = ? WHERE id = ?", (",".join(sorted(sent)), appt_id))
 
     # ---- attendance confirmation ----
-    def confirm_attendance(self, appt_id: int, user_id: int, now: datetime) -> sqlite3.Row | None:
-        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_id = ? AND status = 'booked' AND start > ?",
-                              (appt_id, user_id, now.strftime(FMT))).fetchone()
+    def confirm_attendance(self, appt_id: int, user_key: str, now: datetime) -> sqlite3.Row | None:
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_key = ? AND status = 'booked' AND start > ?",
+                              (appt_id, user_key, now.strftime(FMT))).fetchone()
         if row:
             self.db.execute("UPDATE appointments SET confirmed = 1 WHERE id = ?", (appt_id,))
         return row
@@ -190,13 +226,14 @@ class Storage:
                                (lo, hi)).fetchone()[0]
 
     # ---- waitlist ----
-    def add_waitlist(self, *, user_id: int, chat_id: int, lang: str, service_id: str, day: date, now: datetime) -> bool:
-        dup = self.db.execute("SELECT 1 FROM waitlist WHERE user_id = ? AND service_id = ? AND day = ? AND notified = 0",
-                              (user_id, service_id, day.isoformat())).fetchone()
+    def add_waitlist(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str, day: date, now: datetime) -> bool:
+        dup = self.db.execute("SELECT 1 FROM waitlist WHERE user_key = ? AND service_id = ? AND day = ? AND notified = 0",
+                              (user_key, service_id, day.isoformat())).fetchone()
         if dup:
             return False
-        self.db.execute("INSERT INTO waitlist (user_id, chat_id, lang, service_id, doctor_id, day, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)",
-                        (user_id, chat_id, lang, service_id, day.isoformat(), now.strftime(FMT)))
+        self.db.execute("INSERT INTO waitlist (user_id, chat_id, user_key, channel, chat_key, lang, service_id, doctor_id, day, created_at) "
+                        "VALUES (0, 0, ?, ?, ?, ?, ?, NULL, ?, ?)",
+                        (user_key, channel, chat_key, lang, service_id, day.isoformat(), now.strftime(FMT)))
         return True
 
     def waiting_for(self, day: date) -> list[sqlite3.Row]:
@@ -219,8 +256,8 @@ class Storage:
     def mark_feedback_sent(self, appt_id: int) -> None:
         self.db.execute("UPDATE appointments SET feedback_sent = 1 WHERE id = ?", (appt_id,))
 
-    def set_rating(self, appt_id: int, user_id: int, rating: int) -> sqlite3.Row | None:
-        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_id = ? AND rating IS NULL", (appt_id, user_id)).fetchone()
+    def set_rating(self, appt_id: int, user_key: str, rating: int) -> sqlite3.Row | None:
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_key = ? AND rating IS NULL", (appt_id, user_key)).fetchone()
         if row:
             self.db.execute("UPDATE appointments SET rating = ? WHERE id = ?", (rating, appt_id))
         return row
@@ -237,8 +274,8 @@ class Storage:
             due_at = _dt(r["end"]) + timedelta(days=round(30.44 * recall_months[r["service_id"]]))
             if due_at > now:
                 continue
-            later = self.db.execute("SELECT 1 FROM appointments WHERE user_id = ? AND status = 'booked' AND start > ? LIMIT 1",
-                                    (r["user_id"], r["end"])).fetchone()
+            later = self.db.execute("SELECT 1 FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? LIMIT 1",
+                                    (r["user_key"], r["end"])).fetchone()
             if later:  # the patient already came back or booked again
                 self.mark_recall_sent(r["id"])
                 continue
