@@ -14,6 +14,7 @@ import html
 import logging
 import re
 from dataclasses import dataclass, field
+from typing import Callable
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -49,16 +50,22 @@ def _rows(buttons: list[Button], per_row: int) -> list[list[Button]]:
 
 
 class Engine:
-    def __init__(self, clinic: dict, storage: Storage, owners: list[tuple[str, str]] | None = None):
-        self.c = clinic
+    def __init__(self, clinic: dict, storage: Storage, owners: list[tuple[str, str]] | None = None,
+                 admin_link: "Callable[[], str | None] | None" = None):
         self.db = storage
         self.owners = [(ch, str(chat)) for ch, chat in (owners or [])]
+        self.admin_link = admin_link        # makes a one-time admin login URL; None when the panel is off
+        self.last_tick_at: datetime | None = None   # read by the health check
+        self.reload(clinic)
+
+    def reload(self, clinic: dict) -> None:
+        """Use new settings (after the doctor saved them in the admin panel) without restarting."""
+        self.c = clinic
         self.tr = Translator(clinic["languages"], clinic["default_language"])
         self.tz = ZoneInfo(clinic["timezone"])
         self.services = {s["id"]: s for s in clinic["services"]}
         self.symptoms = {s["id"]: s for s in clinic.get("symptoms", [])}
         self.owner_lang = clinic.get("owner_language", clinic["default_language"])
-        self.last_tick_at: datetime | None = None   # read by the health check
 
     # ================= helpers =================
     def now(self) -> datetime:
@@ -169,7 +176,7 @@ class Engine:
                       "/block": lambda: self.block_cmd(ctx, arg, unblock=False),
                       "/unblock": lambda: self.block_cmd(ctx, arg, unblock=True),
                       "/blocks": lambda: self.blocks_cmd(ctx), "/stats": lambda: self.stats_cmd(ctx, arg),
-                      "/export": lambda: self.export_cmd(ctx)}
+                      "/export": lambda: self.export_cmd(ctx), "/admin": lambda: self.admin_cmd(ctx)}
         plan_gated = {"/stats": "stats", "/export": "export"}
         if cmd in owner_cmds:
             if not self.is_owner(ctx.inc):
@@ -617,6 +624,13 @@ class Engine:
     def stats_cmd(self, ctx: _Ctx, arg: str) -> None:
         days = int(arg) if arg.isdigit() else 30
         ctx.say(self.stats_text(max(1, min(days, 365))))
+
+    def admin_cmd(self, ctx: _Ctx) -> None:
+        url = self.admin_link() if self.admin_link else None
+        if not url:
+            ctx.say(self.t(self.owner_lang, "admin_off"))
+            return
+        ctx.say(self.t(self.owner_lang, "admin_link"), [[Button(self.t(self.owner_lang, "admin_open"), url=url)]])
 
     def export_cmd(self, ctx: _Ctx) -> None:
         rows = self.db.all_appointments()
