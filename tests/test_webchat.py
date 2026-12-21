@@ -304,3 +304,95 @@ def test_no_chat_routes_without_the_bot(tmp_path):
     async def s(client):
         assert (await client.post("/chat/api/send", json={"text": "hi"})).status in (404, 405)
     run(app, s)
+
+
+async def _post(client, body, token=None):
+    r = await client.post("/chat/api/send", json=body, headers={"X-Chat-Token": token} if token else {})
+    assert r.status == 200, await r.text()
+    return await r.json()
+
+
+async def _book_ann(client):
+    """Ann books today 10:00 through the API, as the widget would. Returns her token and appointment id."""
+    token = (await _post(client, {"action": "svc:consult", "lang": "en"}))["token"]
+    for body in [{"action": "early:2030-01-07T10:00"}, {"text": "Ann Smith"}, {"text": "+99361234567"}]:
+        await _post(client, body, token)
+    done = await _post(client, {"action": "confirm"}, token)
+    assert "booked" in done["replies"][0]["html"]
+    return token
+
+
+def test_http_booking_and_cancellation(server):
+    engine, tg = server["engine"], server["tg"]
+
+    async def s(client):
+        ann = await _book_ann(client)
+        mine = await _post(client, {"action": "my"}, ann)
+        cxl = [b["action"] for row in mine["replies"][0]["buttons"] for b in row if b.get("action", "").startswith("cxl:")]
+        assert len(cxl) == 1
+        done = await _post(client, {"action": cxl[0]}, ann)
+        assert "cancelled" in done["replies"][0]["html"].lower()
+        assert engine.db.upcoming_for_user(f"webchat:{ann}", engine.now()) == []
+        assert [o.reply.text for o in tg.out][-1].count("Ann Smith") == 1        # the doctor heard about the cancellation
+        assert len(tg.out) == 2                                                    # new booking + cancellation
+    run(server["app"], s)
+
+
+def test_http_one_patient_cannot_see_or_cancel_anothers(server, monkeypatch):
+    monkeypatch.setattr(chat_mod, "STREAM_LIFETIME", 0.4)
+    monkeypatch.setattr(chat_mod, "HEARTBEAT", 0.1)
+    engine, chat = server["engine"], server["chat"]
+
+    async def s(client):
+        ann = await _book_ann(client)
+        appt_id = engine.db.upcoming_for_user(f"webchat:{ann}", engine.now())[0]["id"]
+        await chat.send(Outbound("webchat", ann, Reply("Private note for Ann")))
+        bob = (await _post(client, {"text": "/start", "lang": "en"}))["token"]
+        hb = {"X-Chat-Token": bob}
+
+        # Bob's inbox and stream are empty, even when he asks from the very first message
+        assert (await (await client.get("/chat/api/inbox?after=0", headers=hb)).json())["messages"] == []
+        stream = (await (await client.get("/chat/api/stream", headers={**hb, "Last-Event-ID": "0"})).read()).decode()
+        assert "Ann" not in stream and "data:" not in stream
+        # Bob's "my appointments" is empty and a forged cancel button does nothing
+        assert "Ann" not in (await _post(client, {"action": "my"}, bob))["replies"][0]["html"]
+        await _post(client, {"action": f"cxl:{appt_id}"}, bob)
+        await _post(client, {"action": f"att:{appt_id}"}, bob)
+        row = engine.db.get(appt_id)
+        assert row["status"] == "booked" and not row["confirmed"]
+        # Ann still sees her own message
+        ha = {"X-Chat-Token": ann}
+        assert [m["html"] for m in (await (await client.get("/chat/api/inbox", headers=ha)).json())["messages"]] == ["Private note for Ann"]
+    run(server["app"], s)
+
+
+def test_http_reminder_reaches_the_website_patient_by_stream_and_by_polling(server, monkeypatch):
+    monkeypatch.setattr(chat_mod, "STREAM_LIFETIME", 0.6)
+    monkeypatch.setattr(chat_mod, "HEARTBEAT", 0.1)
+    engine, chat = server["engine"], server["chat"]
+    start = datetime(2030, 1, 9, 10, 0)
+
+    class DayBefore(Clock):
+        def now(self):
+            return start - timedelta(hours=23)
+
+    async def s(client):
+        ann = (await _post(client, {"text": "/start", "lang": "en"}))["token"]
+        engine.db.book(user_key=f"webchat:{ann}", channel="webchat", chat_key=ann, lang="en", service_id="consult",
+                       start=start, end=start + timedelta(minutes=30), name="Ann", phone="+1", now=engine.now())
+        h = {"X-Chat-Token": ann}
+        r = await client.get("/chat/api/stream", headers={**h, "Last-Event-ID": "0"})
+        await asyncio.sleep(0.05)
+        # the background job, exactly as the bot runs it every minute: tick -> dispatcher -> channels
+        sent = await chat.dispatcher.send_all(DayBefore(engine.c, engine.db, owners=engine.owners).tick())
+        assert sent >= 1
+        body = (await r.read()).decode()
+        event = json.loads(next(line[6:] for line in body.splitlines() if line.startswith("data: ")))
+        assert "Will you come" in event["html"] and any(b["action"].startswith("att:") for row in event["buttons"] for b in row)
+        polled = (await (await client.get("/chat/api/inbox?after=0", headers=h)).json())["messages"]
+        assert len(polled) == 1 and polled[0]["html"] == event["html"]
+        # the patient answers "I'll come" with the button from the reminder
+        att = next(b["action"] for row in polled[0]["buttons"] for b in row if b["action"].startswith("att:"))
+        await _post(client, {"action": att}, ann)
+        assert engine.db.get(int(att.split(":")[1]))["confirmed"]
+    run(server["app"], s)
