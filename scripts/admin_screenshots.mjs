@@ -17,6 +17,12 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 await page.goto(link);                                   // the one-time login link sets the session cookie
 
+// in an editable list (services, education) the first row is opened, so its Move up / Move down / Remove show
+async function openFirstItem() {
+  const first = await page.$("details.item:not([open]) > summary");
+  if (first) await first.click();
+}
+
 const langs = await page.$$eval('.langsw button[name="lang"]', (bs) => bs.map((b) => b.value));
 for (const lang of langs) {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -28,10 +34,12 @@ for (const lang of langs) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(base + path);
     await page.addStyleTag({ content: ".sticky{position:static!important}" });   // a whole-page picture would show it mid-page
+    await openFirstItem();
     await page.screenshot({ path: `${name}-1280.png`, fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + path);
     await page.addStyleTag({ content: ".sticky{position:static!important}" });
+    await openFirstItem();
     await page.screenshot({ path: `${name}-390-menu-closed.png`, fullPage: true });
     await page.click(".mbar summary");
     await page.screenshot({ path: `${name}-390-menu-open.png` });

@@ -36,6 +36,9 @@ class SimpleForm:
         v = self.data.get(name)
         return v if isinstance(v, list) else ([] if v is None else [v])
 
+    def keys(self):
+        return list(self.data.keys())
+
 
 def _text(form: Form, name: str) -> str:
     return " ".join(str(form.get(name, "") or "").split())[:MAX_TEXT]
@@ -117,7 +120,7 @@ def apply_profile(raw: dict, form: Form) -> tuple[dict, dict]:
             errors[f"edu_text_{i}"] = "main_required"
             continue
         education.append({"year": int(y), "text": row})
-    doctor["education"] = sorted(education, key=lambda e: e["year"])
+    doctor["education"] = education         # in the order the doctor put them (Move up / Move down)
     c["doctor"] = doctor
     return c, errors
 
@@ -282,6 +285,9 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
             continue
         if not name[_main(raw)]:
             errors[f"name_{i}"] = "main_required"
+            continue
+        if not (desc[_main(raw)] or base.get("description", {}).get(_main(raw))):
+            errors[f"desc_{i}"] = "main_required"           # the site and the bot show it, so the main language needs one
             continue
         base.update(id=sid, price=int(price) if price.is_integer() else price, duration=duration, name=name,
                     description={lang: desc[lang] or base.get("description", {}).get(lang, "") for lang in langs})

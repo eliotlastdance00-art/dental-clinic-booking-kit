@@ -459,7 +459,16 @@
     "err_break_outside": "The break must be inside the opening hours of this day.",
     "err_date": "Enter a date.",
     "err_date_order": "\"To\" must be on or after \"From\", at most a year later.",
-    "err_too_many_off": "At most 100 days off; remove old ones first."
+    "err_too_many_off": "At most 100 days off; remove old ones first.",
+    "list_up": "Move up",
+    "list_down": "Move down",
+    "list_remove": "Remove",
+    "list_tools": "Order and remove",
+    "list_removed": "Removed and saved. Changed your mind?",
+    "svc_add": "Add service",
+    "edu_add": "Add education",
+    "edu_new": "New entry",
+    "edu_none": "No education added yet."
   },
   "setup": {
     "title": "Connect your Telegram bot",
