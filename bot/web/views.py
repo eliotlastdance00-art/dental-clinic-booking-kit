@@ -21,7 +21,7 @@ Errors = dict[str, str]
 CSS = """
 :root{--bg:#F7F9FA;--surface:#fff;--ink:#17202B;--muted:#5B6878;--primary:#0E7C74;--primary-strong:#0A5F59;--line:#DDE4E9;
 --control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:12px;--s:16px}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 .top{background:var(--surface);border-bottom:1px solid var(--line)}
 .top__row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:1200px;margin:0 auto;padding:10px var(--s)}

@@ -176,3 +176,8 @@ def test_copy_button_fills_the_form_and_saves_nothing(env):
             r = await client.post("/admin/profile", data={**form, "copy_lang": bad})
             assert r.status == 400
     run(env, s)
+
+
+def test_hidden_rows_stay_hidden_despite_their_display_style():
+    # the tabs hide rows with the hidden attribute; .lang rows and .btn set their own display, which must not win
+    assert "[hidden]{display:none!important}" in views.CSS
