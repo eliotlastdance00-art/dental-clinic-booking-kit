@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS talks (
+    user_key   TEXT PRIMARY KEY,            -- the patient
+    request_id INTEGER NOT NULL,
+    channel    TEXT NOT NULL,
+    chat_key   TEXT NOT NULL,
+    lang       TEXT NOT NULL,
+    until      TEXT NOT NULL                -- the conversation ends here unless someone writes again
+);
 CREATE TABLE IF NOT EXISTS requests (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_key   TEXT NOT NULL,
@@ -455,6 +463,32 @@ class Storage:
 
     def prune_requests(self, before: datetime) -> int:
         return self.db.execute("DELETE FROM requests WHERE created_at < ?", (before.strftime(FMT),)).rowcount
+
+    # ---- the doctor talks with a patient (answers from Telegram reach the website chat) ----
+    def talk_start(self, row: sqlite3.Row, until: datetime) -> None:
+        self.db.execute("INSERT INTO talks (user_key, request_id, channel, chat_key, lang, until) VALUES (?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(user_key) DO UPDATE SET request_id = excluded.request_id, channel = excluded.channel, "
+                        "chat_key = excluded.chat_key, lang = excluded.lang, until = excluded.until",
+                        (row["user_key"], row["id"], row["channel"], row["chat_key"], row["lang"], until.strftime(FMT)))
+
+    def talk_for(self, user_key: str, now: datetime) -> sqlite3.Row | None:
+        """The patient's conversation with the doctor, if it has not timed out."""
+        return self.db.execute("SELECT * FROM talks WHERE user_key = ? AND until > ?", (user_key, now.strftime(FMT))).fetchone()
+
+    def talk_by_request(self, request_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM talks WHERE request_id = ?", (request_id,)).fetchone()
+
+    def talk_extend(self, user_key: str, until: datetime) -> None:
+        self.db.execute("UPDATE talks SET until = ? WHERE user_key = ?", (until.strftime(FMT), user_key))
+
+    def talk_end(self, user_key: str) -> None:
+        self.db.execute("DELETE FROM talks WHERE user_key = ?", (user_key,))
+
+    def talks_ended(self, now: datetime) -> list[sqlite3.Row]:
+        """Conversations that timed out; they are removed."""
+        rows = self.db.execute("SELECT * FROM talks WHERE until <= ?", (now.strftime(FMT),)).fetchall()
+        self.db.execute("DELETE FROM talks WHERE until <= ?", (now.strftime(FMT),))
+        return rows
 
     def stale_sessions(self, before: datetime, steps: tuple[str, ...]) -> list[tuple[str, dict]]:
         """Sessions left in one of `steps` since `before` that have not been reminded yet."""

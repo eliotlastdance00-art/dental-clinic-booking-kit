@@ -60,7 +60,7 @@ def test_a_question_reaches_the_doctor_exactly_once_while_open():
     assert "with the doctor" in last.replies[0].text and "today" in last.replies[0].text
     sent = to_doctor(last.pushes)
     assert len(sent) == 1 and "Do you treat children?" in sent[0].reply.text and "+0000000000" in sent[0].reply.text
-    assert [b.action for row in sent[0].reply.buttons for b in row] == ["rq:1"]
+    assert [b.action for row in sent[0].reply.buttons for b in row] == ["ans:1", "rq:1"]
     e.at += timedelta(hours=3)
     assert to_doctor(e.tick()) == []                                     # not again
 
@@ -173,7 +173,7 @@ def test_requests_command_and_done_button():
     ask(e)
     ask(e, user="6", text="Is parking free?")
     listed = tg(e, "900", text="/requests")
-    assert "Open requests: 2" in listed.replies[0].text and labels(listed) == ["rq:1", "rq:2"]
+    assert "Open requests: 2" in listed.replies[0].text and labels(listed) == ["ans:1", "rq:1", "ans:2", "rq:2"]
     assert "only for the doctor" in tg(e, "5", text="/requests").replies[0].text
     stranger = tg(e, "5", action="rq:1")                                 # a patient cannot close it
     assert "Marked done" not in stranger.replies[0].text and len(e.db.open_requests()) == 2
@@ -263,7 +263,7 @@ def parts_ok(replies, ids):
     for r in replies:
         assert len(r.text) < 4096
         in_text = [i for i in ids if f"#{i}</b>" in r.text]
-        assert [b.action for row in r.buttons for b in row] == [f"rq:{i}" for i in in_text]   # buttons with their own requests
+        assert [b.action for row in r.buttons for b in row] == [a for i in in_text for a in (f"ans:{i}", f"rq:{i}")]   # own buttons
         seen += in_text
     assert seen == ids                                                    # every request, once, never cut in two
 

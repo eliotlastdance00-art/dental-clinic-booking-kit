@@ -136,7 +136,7 @@ def validate(c: dict) -> None:
     rq = c.get("requests", {})
     if not isinstance(rq, dict):
         raise ConfigError("requests must be an object: {\"abandoned_after_minutes\": 60, \"keep_days\": 30}")
-    for key, low in (("abandoned_after_minutes", 5), ("keep_days", 1)):
+    for key, low in (("abandoned_after_minutes", 5), ("keep_days", 1), ("answer_minutes", 1), ("chat_minutes", 5)):
         if key in rq and (not isinstance(rq[key], int) or isinstance(rq[key], bool) or rq[key] < low):
             raise ConfigError(f"requests.{key} must be a whole number, {low} or more")
 

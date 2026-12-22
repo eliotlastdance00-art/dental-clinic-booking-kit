@@ -35,7 +35,7 @@ LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_a
 
 BOOKING_STEPS = ("day", "time", "name", "phone", "confirm")   # a session in one of these with a service = a booking under way
 MESSAGE_LIMIT = 4000   # Telegram takes up to 4096 characters; long lists of requests are sent in parts below this
-REQUEST_DEFAULTS = {"abandoned_after_minutes": 60, "keep_days": 30}
+REQUEST_DEFAULTS = {"abandoned_after_minutes": 60, "keep_days": 30, "answer_minutes": 10, "chat_minutes": 30}
 
 
 @dataclass
@@ -67,6 +67,7 @@ class Engine:
                  admin_link: "Callable[[], str | None] | None" = None):
         self.db = storage
         self.owners = [(ch, str(chat)) for ch, chat in (owners or [])]
+        self.presence: dict[str, Callable[[str], bool]] = {}   # channel -> "is this chat open now?" (set by adapters)
         self.admin_link = admin_link        # makes a one-time admin login URL; None when the panel is off
         self.claim = None                   # ClaimCode while the bot has no owner yet (first run)
         self.on_owner = None                # callback(channel, chat) to persist a newly claimed owner
@@ -180,6 +181,9 @@ class Engine:
         return ctx.turn
 
     def _on_text(self, ctx: _Ctx, s: str) -> None:
+        if ctx.state.get("step") == "answer" and s and not s.startswith("/") and self.is_owner(ctx.inc):
+            self.send_answer(ctx, s)
+            return
         if s.startswith("/"):
             cmd, _, arg = s.partition(" ")
             cmd = cmd.split("@")[0].lower()   # "/today@MyBot" in groups
@@ -190,6 +194,8 @@ class Engine:
             self.got_name(ctx, s)
         elif step in ("phone", "callme_phone", "q_phone"):
             self._on_phone(ctx, s)
+        elif s and self.db.talk_for(ctx.key, self.now()):
+            self.patient_says(ctx, s)
         elif s:
             self.free_text(ctx, s)
         else:
@@ -244,12 +250,12 @@ class Engine:
         simple = {"menu": self.menu, "lang": self.ask_language, "services": self.services_info, "hours": self.hours_info,
                   "my": self.my_appointments, "emergency": self.emergency, "book": self.book_start, "symlist": self.symptom_list,
                   "other": self.pick_other_day, "back": self.back, "wl": self.join_waitlist, "confirm": self.confirm,
-                  "abort": self.abort, "callme": self.callme_start, "askq": self.ask_question}
+                  "abort": self.abort, "callme": self.callme_start, "askq": self.ask_question, "ansx": self.answer_cancel}
         with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
                     "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
                     "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
                     "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep,
-                    "rq": self.request_done}
+                    "rq": self.request_done, "ans": self.answer_start, "endc": self.talk_close}
         if rest and head in with_arg:
             with_arg[head](ctx, rest)
         elif not rest and head in simple:
@@ -560,7 +566,7 @@ class Engine:
         ctx.state.clear()
 
     def abort(self, ctx: _Ctx) -> None:
-        was_typing = ctx.state.get("step") in ("name", "phone", "callme_phone")
+        was_typing = ctx.state.get("step") in ("name", "phone", "callme_phone", "q_phone")
         ctx.state.clear()
         ctx.turn.close_keyboard = was_typing
         ctx.say(self.t(ctx.lang, "booking_cancelled"), self.back_to_menu(ctx.lang))
@@ -805,9 +811,12 @@ class Engine:
         ctx.say(self.t(ctx.lang, "q_sent", eta=self.answer_eta(ctx.lang)), self.back_to_menu(ctx.lang))
         ctx.turn.pushes.extend(self.notify_request(req))
 
+    def via(self, row) -> str:
+        return self.t(self.owner_lang, "via_webchat") if row["channel"] == "webchat" else row["channel"].capitalize()
+
     def request_text(self, row) -> str:
         lang = self.owner_lang
-        via = self.t(lang, "via_webchat") if row["channel"] == "webchat" else row["channel"].capitalize()
+        via = self.via(row)
         created = datetime.strptime(row["created_at"], FMT)
         when = f"{self.tr.date(lang, created.date())} {created.strftime('%H:%M')}"
         phone = html.escape(row["phone"] or "—")
@@ -824,7 +833,11 @@ class Engine:
             return []
         row = self.db.get_request(req_id)
         self.db.mark_requests_notified([req_id])
-        done = [[Button(self.t(self.owner_lang, "owner_req_done_btn"), f"rq:{req_id}")]]
+        lang = self.owner_lang
+        done = [Button(self.t(lang, "owner_req_done_btn"), f"rq:{req_id}")]
+        if row["kind"] == "question":
+            done.insert(0, Button(self.t(lang, "owner_answer_btn"), f"ans:{req_id}"))
+        done = [done]
         return [Outbound(ch, chat, Reply(self.request_text(row), done)) for ch, chat in self.owners]
 
     def request_done(self, ctx: _Ctx, req_id: str) -> None:
@@ -848,7 +861,12 @@ class Engine:
             ctx.turn.replies.append(reply)
 
     def request_buttons(self, rows) -> list[list[Button]]:
-        return _rows([Button(self.t(self.owner_lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in rows], 3)
+        lang, out = self.owner_lang, []
+        for r in rows:
+            if r["kind"] == "question":
+                out.append(Button(self.t(lang, "owner_answer_n", id=r["id"]), f"ans:{r['id']}"))
+            out.append(Button(self.t(lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}"))
+        return _rows(out, 3)
 
     def request_pages(self, header: str, rows) -> list[Reply]:
         """Requests as messages under MESSAGE_LIMIT characters. A request is never split, and each message carries the
@@ -892,7 +910,83 @@ class Engine:
         keep = now - timedelta(days=self.req_setting("keep_days"))
         self.db.prune_requests(keep)
         self.db.prune_sessions(keep)
+        for talk in self.db.talks_ended(now):
+            out.extend(Outbound(ch, chat, Reply(self.t(self.owner_lang, "owner_talk_timeout", id=talk["request_id"],
+                                                       minutes=self.req_setting("chat_minutes"))))
+                       for ch, chat in self.owners)
         return out
+
+    # ================= the doctor answers a patient from his own chat =================
+    # Channel-neutral: the answer is an Outbound to the patient's channel and chat (website chat, Telegram ...).
+    def in_conversation(self, user_key: str) -> bool:
+        """The doctor is talking with this patient: automatic answers (the AI agent, #38) must stay silent."""
+        return self.db.talk_for(user_key, self.now()) is not None
+
+    def answer_start(self, ctx: _Ctx, req_id: str) -> None:
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        lang = self.owner_lang
+        row = self.db.get_request(int(req_id)) if req_id.isdigit() else None
+        if not row or row["kind"] != "question":
+            ctx.say(self.t(lang, "owner_answer_unknown"))
+            return
+        minutes = self.req_setting("answer_minutes")
+        ctx.state.clear()
+        ctx.state.update(step="answer", ans=row["id"], ans_until=(self.now() + timedelta(minutes=minutes)).strftime(FMT))
+        ctx.say(self.t(lang, "owner_answer_to", id=row["id"], via=self.via(row), phone=html.escape(row["phone"] or "—"),
+                       text=html.escape(row["text"] or ""), minutes=minutes),
+                [[Button(self.t(lang, "owner_answer_cancel"), "ansx")]])
+
+    def answer_cancel(self, ctx: _Ctx) -> None:
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        ctx.state.clear()
+        ctx.say(self.t(self.owner_lang, "owner_answer_cancelled"))
+
+    def send_answer(self, ctx: _Ctx, s: str) -> None:
+        lang, req_id = self.owner_lang, ctx.state.get("ans")
+        expired = datetime.strptime(ctx.state.get("ans_until", "1970-01-01 00:00"), FMT) <= self.now()
+        ctx.state.clear()
+        row = self.db.get_request(int(req_id or 0))
+        if expired or not row:
+            ctx.say(self.t(lang, "owner_answer_expired", id=req_id, minutes=self.req_setting("answer_minutes")),
+                    [[Button(self.t(lang, "owner_answer_btn"), f"ans:{req_id}")]] if row else [])
+            return
+        plang = row["lang"]
+        body = self.t(plang, "doctor_says", doctor=self.doctor_name(plang), text=html.escape(s))
+        ctx.turn.pushes.append(Outbound(row["channel"], row["chat_key"], Reply(body, sender="doctor")))
+        self.db.request_done(row["id"], self.now())
+        self.db.talk_start(row, self.now() + timedelta(minutes=self.req_setting("chat_minutes")))
+        online = self.presence.get(row["channel"])
+        key = "owner_answer_waiting" if online and not online(row["chat_key"]) else "owner_answer_sent"
+        ctx.say(self.t(lang, key, id=row["id"]), [[Button(self.t(lang, "owner_talk_end_btn"), f"endc:{row['id']}")]])
+
+    def patient_says(self, ctx: _Ctx, s: str) -> None:
+        """A patient in a conversation with the doctor writes again: it goes to the doctor, not to the help text."""
+        talk = self.db.talk_for(ctx.key, self.now())
+        self.db.talk_extend(ctx.key, self.now() + timedelta(minutes=self.req_setting("chat_minutes")))
+        lang, rid = self.owner_lang, talk["request_id"]
+        buttons = [[Button(self.t(lang, "owner_answer_btn"), f"ans:{rid}"), Button(self.t(lang, "owner_talk_end_btn"), f"endc:{rid}")]]
+        text_ = self.t(lang, "owner_patient_says", id=rid, via=self.via(talk), text=html.escape(" ".join(s.split())[:500]))
+        ctx.turn.pushes.extend(Outbound(ch, chat, Reply(text_, buttons)) for ch, chat in self.owners)
+        ctx.say(self.t(ctx.lang, "patient_forwarded"))
+
+    def talk_close(self, ctx: _Ctx, req_id: str) -> None:
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        talk = self.db.talk_by_request(int(req_id)) if req_id.isdigit() else None
+        if ctx.state.get("step") == "answer":
+            ctx.state.clear()
+        if talk:
+            self.db.talk_end(talk["user_key"])
+            plang = talk["lang"]
+            ctx.turn.pushes.append(Outbound(talk["channel"], talk["chat_key"],
+                                            Reply(self.t(plang, "talk_closed_patient", doctor=self.doctor_name(plang)),
+                                                  self.back_to_menu(plang))))
+        ctx.say(self.t(self.owner_lang, "owner_talk_ended", id=req_id))
 
     def tick(self) -> list[Outbound]:
         """Every minute: reminders (with attendance buttons), feedback requests, recall messages."""

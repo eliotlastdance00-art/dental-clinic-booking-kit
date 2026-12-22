@@ -53,7 +53,10 @@ def reply_json(reply: Reply) -> dict:
                 out.append({"label": b.label, "action": b.action})
         if out:
             rows.append(out)
-    return {"html": safe_html(reply.text), "buttons": rows, "ask_phone": bool(reply.ask_phone)}
+    out = {"html": safe_html(reply.text), "buttons": rows, "ask_phone": bool(reply.ask_phone)}
+    if reply.sender == "doctor":
+        out["from"] = "doctor"
+    return out
 
 
 def hash_token(token: str) -> str:
@@ -116,6 +119,11 @@ class WebChatChannel:
         self.waiters: dict[str, set[asyncio.Event]] = defaultdict(set)
         self.streams: dict[str, int] = defaultdict(int)
         dispatcher.add(self)
+        engine.presence[NAME] = self.online
+
+    def online(self, vid: str) -> bool:
+        """The visitor has the chat open now (an SSE stream or a waiting inbox request)."""
+        return self.streams.get(vid, 0) > 0 or bool(self.waiters.get(vid))
 
     @property
     def enabled(self) -> bool:
