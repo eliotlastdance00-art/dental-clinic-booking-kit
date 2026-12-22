@@ -8,6 +8,9 @@ Config keys used:
   holiday_sunday_transfer
                       true: when a holiday block includes a Sunday, the first working day after it is also a
                       day off (Labour Code of Turkmenistan, e.g. Gurban 2024: 16-18 June -> 19 June off).
+  days_off            the doctor's own closed dates (vacation, conference), set in the admin panel:
+                      {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD" (optional, same day if missing), "note": "..."}.
+                      Never moved and never moving anything; a public holiday on the same date keeps its name.
 """
 from __future__ import annotations
 
@@ -43,8 +46,22 @@ def base_holidays(clinic: dict, year: int) -> dict[date, dict]:
     return days
 
 
+def own_days_off(clinic: dict, year: int) -> dict[date, dict]:
+    """The doctor's days off (config days_off) that fall in `year`: {date: {"id": "day_off", "name": None, "off": True,
+    "note"}}."""
+    out: dict[date, dict] = {}
+    for r in clinic.get("days_off", []):
+        first = date.fromisoformat(r["from"])
+        last = date.fromisoformat(r.get("to") or r["from"])
+        day = max(first, date(year, 1, 1))
+        while day <= last and day.year == year:
+            out[day] = {"id": "day_off", "name": None, "off": True, "note": r.get("note", "")}
+            day += timedelta(days=1)
+    return out
+
+
 def closed_days(clinic: dict, year: int) -> dict[date, dict]:
-    """All public days off in `year`, including moved days off. Moved days carry "moved": True."""
+    """All days off in `year`: public holidays, moved days off ("moved": True) and the doctor's own ("off": True)."""
     # look one year around so a block at the year edge still produces its transfer day
     days: dict[date, dict] = {}
     for y in (year - 1, year, year + 1):
@@ -63,7 +80,9 @@ def closed_days(clinic: dict, year: int) -> dict[date, dict]:
                     nxt += timedelta(days=1)
                 extra[nxt] = {**days[block[0]], "moved": True}
         days.update(extra)
-    return {d: v for d, v in days.items() if d.year == year}
+    out = own_days_off(clinic, year)
+    out.update({d: v for d, v in days.items() if d.year == year})      # a public holiday keeps its own name
+    return out
 
 
 def holiday_on(clinic: dict, day: date) -> dict | None:

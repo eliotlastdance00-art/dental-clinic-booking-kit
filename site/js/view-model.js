@@ -63,6 +63,12 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
     : s.holiday ? t("status_holiday", { day: dayWord(s.opensDay), t: s.opensAt, name: p(s.holiday.name) || t("holiday") })
     : t("status_opens", { day: dayWord(s.opensDay), t: s.opensAt });
   const td = now ? todayInfo(clinic, now) : null;
+  // Breaks: one note under the table when every open day has the same ones, otherwise each day's in its row.
+  const dayBreaks = (d) => (clinic.breaks_by_day && Object.prototype.hasOwnProperty.call(clinic.breaks_by_day, d)
+    ? clinic.breaks_by_day[d] || [] : clinic.breaks || []);
+  const openDays = DAYS.filter((d) => clinic.hours[d]);
+  const perDayBreaks = new Set(openDays.map((d) => JSON.stringify(dayBreaks(d)))).size > 1;
+  const commonBreaks = openDays.length ? dayBreaks(openDays[0]) : [];
 
   return {
     skip: t("skip"),
@@ -131,12 +137,14 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
         const h = clinic.hours[d];
         const isToday = !!td && td.weekday === i;
         const holiday = isToday && td.holiday;
+        const br = perDayBreaks && h ? dayBreaks(d).map((b) => b.join("–")).join(", ") : "";
         return { day: locale.weekdays_short[i], today: isToday, todayTag: t("today_tag"), closed: !h || !!holiday,
-                 text: holiday ? `${t("closed")} (${p(holiday.name) || t("holiday")})` : h ? `${h[0]} – ${h[1]}` : t("closed") };
+                 text: holiday ? `${t("closed")} (${p(holiday.name) || t(holiday.off ? "day_off" : "holiday")})`
+                   : h ? `${h[0]} – ${h[1]}` + (br ? ` (${t("break_short", { t: br })})` : "") : t("closed") };
       }) },
-      breakNote: (clinic.breaks || []).length ? t("break_note", { t: clinic.breaks.map((b) => b.join("–")).join(", ") }) : "",
+      breakNote: !perDayBreaks && commonBreaks.length ? t("break_note", { t: commonBreaks.map((b) => b.join("–")).join(", ") }) : "",
       closures: { title: t("closures_title"), items: now ? upcomingClosures(clinic, now.day, 60).map((c) => ({
-        date: shortDate(locale, c.date), name: (p(c.name) || t("holiday")) + (c.moved ? ` (${t("holiday_moved")})` : "") })) : [] },
+        date: shortDate(locale, c.date), name: (p(c.name) || t(c.off ? "day_off" : "holiday")) + (c.moved ? ` (${t("holiday_moved")})` : "") })) : [] },
       contactTitle: t("contact_title"), address: p(clinic.address),
       phone: { href: book.tel, label: clinic.phone || "" },
       map: clinic.map_url ? { label: t("open_map"), href: clinic.map_url } : null,

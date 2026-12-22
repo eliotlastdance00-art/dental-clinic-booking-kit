@@ -66,6 +66,12 @@ def main(link_file: str) -> None:
     raw["owner_language"] = "en"
     if raw.get("doctor", {}).get("bio", {}).get("ru"):
         raw["doctor"]["bio"]["ru"] = ""          # one empty translation, so the language tabs show their "empty" marker
+    raw["breaks"] = []                           # a break per day, and two days off, for the Hours page
+    raw["breaks_by_day"] = {d: [["13:00", "14:00"]] for d in ("mon", "tue", "wed", "thu", "fri")} | {"sat": [], "sun": []}
+    raw["breaks_by_day"]["wed"] = [["12:30", "13:00"]]
+    soon = datetime.now(ZoneInfo(store.resolved()["timezone"])).date() + timedelta(days=20)
+    raw["days_off"] = [{"from": soon.isoformat(), "to": (soon + timedelta(days=4)).isoformat(), "note": "Vacation"},
+                       {"from": (soon + timedelta(days=12)).isoformat(), "note": "Conference in Ashgabat"}]
     raw["campaigns"] = [{"code": "insta", "name": "Instagram, spring"}, {"code": "flyer", "name": "Flyer at the school"}]
     store.save(raw)
     auth = Auth()

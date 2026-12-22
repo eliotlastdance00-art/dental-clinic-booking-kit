@@ -22,7 +22,7 @@ from .. import stats as stats_mod
 from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
-from ..slots import bookable_days, earliest_slot, free_times, opening_window
+from ..slots import bookable_days, breaks_for, earliest_slot, free_times, opening_window
 from ..storage import FMT, BookingLimit, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
 from .plans import enabled, web_chat_settings
@@ -820,7 +820,7 @@ class Engine:
         window = opening_window(self.c, at.date())
         if not window or not (window[0] <= at < window[1]):
             return False
-        return not any(_hm(b[0], at) <= at < _hm(b[1], at) for b in self.c.get("breaks", []))
+        return not any(_hm(b[0], at) <= at < _hm(b[1], at) for b in breaks_for(self.c, at.date()))
 
     def next_opening(self, at: datetime) -> datetime | None:
         """The next time the clinic opens (today's opening if it is still ahead), within two weeks."""
@@ -830,7 +830,7 @@ class Engine:
             if window and window[0] > at:
                 return window[0]
             if window and window[0] <= at < window[1]:
-                for b in self.c.get("breaks", []):
+                for b in breaks_for(self.c, day):
                     if _hm(b[0], at) <= at < _hm(b[1], at):
                         return _hm(b[1], at)
         return None

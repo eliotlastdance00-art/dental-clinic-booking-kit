@@ -10,10 +10,9 @@ import re
 from datetime import date
 from typing import Protocol
 
-from ..config import CAMPAIGN_CODE, CAMPAIGNS_MAX, DAYS, list_specialties
+from ..config import CAMPAIGN_CODE, CAMPAIGNS_MAX, DAY_OFF_NOTE_MAX, DAYS, DAYS_OFF_MAX, list_specialties
 
 THEMES = ["clinical", "calm", "playful"]
-_HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _PHONE = re.compile(r"^\+?[\d\s\-().]{7,20}$")
 _BOT = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{4,31}$")
 MAX_TEXT = 600
@@ -146,15 +145,56 @@ def apply_contacts(raw: dict, form: Form) -> tuple[dict, dict]:
     return c, errors
 
 
+_HM_LOOSE = re.compile(r"^(\d{1,2})[:.]?(\d{2})$")
+
+
+def hm(value) -> str | None:
+    """A 24-hour time typed in any common way ("9:00", "09.00", "0900") as "HH:MM"; "" for empty; None if invalid.
+    The panel uses text fields, so no browser shows AM/PM; this is the check on the server."""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    m = _HM_LOOSE.match(v)
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return None
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
+def _break(form: Form, prefix: str, errors: dict, window: list[str] | None = None) -> list[list[str]] | None:
+    """One break from <prefix>_start / <prefix>_end: [] if both are empty, None on an error (written to errors)."""
+    a, b = hm(form.get(f"{prefix}_start")), hm(form.get(f"{prefix}_end"))
+    if a == "" and b == "":
+        return []
+    if not a or not b:
+        errors[f"{prefix}_start"] = "time"
+    elif a >= b:
+        errors[f"{prefix}_start"] = "break_order"
+    elif window and not (window[0] <= a and b <= window[1]):
+        errors[f"{prefix}_start"] = "break_outside"
+    else:
+        return [[a, b]]
+    return None
+
+
+def day_off_rows(form: Form) -> list[dict]:
+    """The days-off rows as posted (empty rows and rows ticked for removal are dropped later)."""
+    froms, tos, notes = form.getall("off_from", []), form.getall("off_to", []), form.getall("off_note", [])
+    drop = set(form.getall("off_remove", []))
+    return [{"from": str(f or "").strip(), "to": str(tos[i] if i < len(tos) else "").strip(),
+             "note": " ".join(str(notes[i] if i < len(notes) else "").split()), "remove": str(i) in drop}
+            for i, f in enumerate(froms)]
+
+
 def apply_hours(raw: dict, form: Form) -> tuple[dict, dict]:
+    """Opening hours (24-hour times), breaks (the same every day, or per day) and the doctor's days off."""
     c, errors = copy.deepcopy(raw), {}
     hours = {}
     for d in DAYS:
         if form.get(f"{d}_closed"):
             hours[d] = None
             continue
-        a, b = _text(form, f"{d}_open"), _text(form, f"{d}_close")
-        if not (_HM.match(a) and _HM.match(b)):
+        a, b = hm(form.get(f"{d}_open")), hm(form.get(f"{d}_close"))
+        if not a or not b:
             errors[f"{d}_open"] = "time"
         elif a >= b:
             errors[f"{d}_open"] = "order"
@@ -162,16 +202,40 @@ def apply_hours(raw: dict, form: Form) -> tuple[dict, dict]:
             hours[d] = [a, b]
     if not errors:
         c["hours"] = hours
-    a, b = _text(form, "break_start"), _text(form, "break_end")
-    if a or b:
-        if not (_HM.match(a) and _HM.match(b)):
-            errors["break_start"] = "time"
-        elif a >= b:
-            errors["break_start"] = "order"
-        else:
-            c["breaks"] = [[a, b]]
+    if form.get("break_same"):
+        br = _break(form, "break", errors)
+        if br is not None:
+            c["breaks"] = br
+            c.pop("breaks_by_day", None)
     else:
-        c["breaks"] = []
+        by_day = {}
+        for d in DAYS:
+            if d in hours and hours[d]:
+                br = _break(form, f"{d}_break", errors, hours[d])
+                by_day[d] = br if br is not None else []
+            else:
+                by_day[d] = []           # closed (or not valid yet): no break
+        c["breaks_by_day"], c["breaks"] = by_day, []
+    offs = []
+    for i, r in enumerate(day_off_rows(form)):
+        if r["remove"] or not (r["from"] or r["to"] or r["note"]):
+            continue
+        try:
+            first = date.fromisoformat(r["from"])
+            last = date.fromisoformat(r["to"]) if r["to"] else first
+        except ValueError:
+            errors[f"off_{i}"] = "date"
+            continue
+        if last < first or (last - first).days > 365:
+            errors[f"off_{i}"] = "date_order"
+        elif len(r["note"]) > DAY_OFF_NOTE_MAX:
+            errors[f"off_{i}"] = "too_long"
+        else:
+            offs.append({"from": first.isoformat(), **({"to": last.isoformat()} if last != first else {}),
+                         **({"note": r["note"]} if r["note"] else {})})
+    if len(offs) > DAYS_OFF_MAX:
+        errors["off_0"] = "too_many_off"
+    c["days_off"] = sorted(offs, key=lambda x: x["from"])
     return c, errors
 
 

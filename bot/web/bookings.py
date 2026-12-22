@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from ..config import text
+from ..slots import opening_window
 from ..storage import FMT, Storage
 
 DAYS_SHOWN = 8              # today and the next 7 days
@@ -69,7 +70,8 @@ class Desk:
                               "service": text(svc["name"], lang, c["default_language"]) if svc else r["service_id"],
                               "channel": r["channel"] or "", "campaign": r["campaign"] or "", "status": st,
                               "actions": actions_for(st) if self.can_edit else []})
-            out.append({"day": day, "items": items, "closed": bool(self.db and self.db.is_blocked(day))})
+            closed = opening_window(c, day) is None or bool(self.db and self.db.is_blocked(day))   # weekly day off, holiday, own day off
+            out.append({"day": day, "items": items, "closed": closed})
         return out
 
     def changes(self, c: dict, lang: str) -> list[dict]:

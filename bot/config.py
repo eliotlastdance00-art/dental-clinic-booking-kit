@@ -15,6 +15,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 ROOT = Path(__file__).resolve().parent.parent
 CAMPAIGN_CODE = re.compile(r"^[a-z0-9]{2,16}$")   # fits Telegram's start parameter (A-Z a-z 0-9 _ -, up to 64) with "book_<service>-c-"
 CAMPAIGNS_MAX = 50
+BREAKS_PER_DAY_MAX = 3
+DAYS_OFF_MAX = 100
+DAY_OFF_NOTE_MAX = 80
 PRESETS = ROOT / "presets"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -184,6 +187,29 @@ def validate(c: dict) -> None:
     for i, br in enumerate(c.get("breaks", [])):
         if not (isinstance(br, list) and len(br) == 2) or _hm_to_min(br[0], "breaks") >= _hm_to_min(br[1], "breaks"):
             raise ConfigError(f"breaks[{i}] must be [\"HH:MM\", \"HH:MM\"] with start before end")
+    by_day = c.get("breaks_by_day")
+    if by_day is not None:
+        if not isinstance(by_day, dict) or set(by_day) - set(DAYS):
+            raise ConfigError("breaks_by_day must map mon..sun to a list of breaks: {\"mon\": [[\"13:00\", \"14:00\"]], \"sat\": []}")
+        for d, items in by_day.items():
+            if not isinstance(items, list) or len(items) > BREAKS_PER_DAY_MAX:
+                raise ConfigError(f"breaks_by_day.{d} must be a list of at most {BREAKS_PER_DAY_MAX} breaks")
+            for br in items:
+                if not (isinstance(br, list) and len(br) == 2) or _hm_to_min(br[0], f"breaks_by_day.{d}") >= _hm_to_min(br[1], f"breaks_by_day.{d}"):
+                    raise ConfigError(f"breaks_by_day.{d}: each break must be [\"HH:MM\", \"HH:MM\"] with start before end")
+    offs = c.get("days_off", [])
+    if not isinstance(offs, list) or len(offs) > DAYS_OFF_MAX:
+        raise ConfigError(f"days_off must be a list of at most {DAYS_OFF_MAX} entries")
+    for i, r in enumerate(offs):
+        try:
+            first = date.fromisoformat(r["from"])
+            last = date.fromisoformat(r.get("to") or r["from"])
+        except (TypeError, KeyError, ValueError):
+            raise ConfigError(f"days_off[{i}] needs \"from\" (and an optional \"to\") as YYYY-MM-DD") from None
+        if last < first or (last - first).days > 365:
+            raise ConfigError(f"days_off[{i}]: \"to\" must be on or after \"from\", at most a year later")
+        if not isinstance(r.get("note", ""), str) or len(r.get("note", "")) > DAY_OFF_NOTE_MAX:
+            raise ConfigError(f"days_off[{i}]: note must be text of at most {DAY_OFF_NOTE_MAX} characters")
 
     ids = set()
     if not c["services"]:
@@ -314,6 +340,8 @@ def public_clinic(c: dict) -> dict:
     """The config as the public website gets it. Campaign names are the doctor's own notes (which ad, which budget),
     so the site gets only the codes and services it needs to keep a code in its links."""
     out = dict(c)
+    if "days_off" in out:          # the reason (vacation, surgery...) is the doctor's own note: the site only needs the dates
+        out["days_off"] = [{k: v for k, v in x.items() if k != "note"} for x in out["days_off"]]
     if "campaigns" in out:
         out["campaigns"] = [{"code": x["code"], **({"service": x["service"]} if x.get("service") else {})} for x in out["campaigns"]]
     return out

@@ -263,6 +263,14 @@ class AdminApp:
                 d.update({f"{day}_open": h[0] if h else "", f"{day}_close": h[1] if h else "", f"{day}_closed": "" if h else "on"})
             br = (c.get("breaks") or [[]])[0] if c.get("breaks") else []
             d.update(break_start=br[0] if br else "", break_end=br[1] if br else "")
+            by_day = c.get("breaks_by_day")
+            d["break_same"] = "" if isinstance(by_day, dict) else "on"
+            for day in DAYS:
+                own = (by_day or {}).get(day) if isinstance(by_day, dict) else c.get("breaks")
+                first = (own or [[]])[0] if own else []
+                d.update({f"{day}_break_start": first[0] if first else "", f"{day}_break_end": first[1] if first else ""})
+            offs = c.get("days_off", [])
+            d.update(off_from=[x["from"] for x in offs], off_to=[x.get("to", "") for x in offs], off_note=[x.get("note", "") for x in offs])
         elif name == "chat":
             wc = web_chat_settings(c)
             d["enabled"] = "on" if wc["enabled"] else ""
@@ -286,7 +294,8 @@ class AdminApp:
         elif name == "contacts":
             body = views.contacts(t, langs, get, errors, csrf, tabs=tabs(values))
         elif name == "hours":
-            body = views.hours(t, self.locales[lang]["weekdays_short"], get, errors, csrf)
+            rows = F.day_off_rows(values) if values.getall("off_from", []) else []
+            body = views.hours(t, self.locales[lang]["weekdays_short"], get, errors, csrf, days_off=rows)
         elif name == "services":
             rows = (service_rows(values, langs) if values.getall("service_id", []) else
                     [{"id": s["id"], "price": s["price"], "duration": s["duration"], "name": s["name"], "description": s.get("description", {})}
