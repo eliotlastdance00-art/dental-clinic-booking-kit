@@ -9,11 +9,16 @@ from datetime import datetime
 from .storage import FMT
 
 
+def _no_show(r) -> bool:
+    """The doctor marked the patient as not come (admin panel); unmarked past bookings count as visits."""
+    return "attended" in r.keys() and r["attended"] == 0
+
+
 def compute(rows, clinic: dict, now: datetime) -> dict:
     prices = {s["id"]: s["price"] for s in clinic["services"]}
     booked = [r for r in rows if r["status"] == "booked"]
     cancelled = [r for r in rows if r["status"] == "cancelled"]
-    past = [r for r in booked if datetime.strptime(r["end"], FMT) <= now]
+    past = [r for r in booked if datetime.strptime(r["end"], FMT) <= now and not _no_show(r)]
     upcoming = [r for r in booked if datetime.strptime(r["start"], FMT) > now]
     ratings = [r["rating"] for r in rows if r["rating"] is not None]
     reminded = [r for r in booked if r["reminders"]]
@@ -24,7 +29,7 @@ def compute(rows, clinic: dict, now: datetime) -> dict:
         if code:
             d = campaigns.setdefault(code, {"bookings": 0, "visits": 0})
             d["bookings"] += 1
-            d["visits"] += datetime.strptime(r["end"], FMT) <= now
+            d["visits"] += datetime.strptime(r["end"], FMT) <= now and not _no_show(r)
     return {
         "total": len(rows),
         "booked": len(booked),
@@ -44,7 +49,7 @@ def compute(rows, clinic: dict, now: datetime) -> dict:
 
 
 EXPORT_FIELDS = ["id", "start", "end", "service_id", "name", "phone", "status", "confirmed", "rating", "channel", "lang", "created_at",
-                 "campaign"]
+                 "campaign", "attended"]
 
 
 def to_csv(rows) -> bytes:

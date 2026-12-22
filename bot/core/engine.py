@@ -700,16 +700,36 @@ class Engine:
         if not self.is_owner(ctx.inc):
             self.menu(ctx)
             return
-        row = self.db.cancel_by_owner(int(appt_id), self.now()) if appt_id.isdigit() else None
+        row, outs = self.doctor_cancel(int(appt_id)) if appt_id.isdigit() else (None, [])
         if not row:
             ctx.say(self.t(lang, "owner_cancel_gone"))
             return
         ctx.say(self.t(lang, "owner_cancel_done", **self.appt_fields(lang, row)))
+        ctx.turn.pushes.extend(outs)
+
+    # ---- shared by Telegram (owner_cancel) and the admin panel's Bookings page, so both follow the same rules ----
+    def doctor_cancel(self, appt_id: int, reason: str | None = None) -> tuple:
+        """The doctor cancels a future booking. Returns (row as it was, messages: the patient + anyone waiting for the day)."""
+        row = self.db.cancel_by_owner(appt_id, self.now())
+        if not row:
+            return None, []
         plang = row["lang"]
         f = self.appt_fields(plang, row)
-        ctx.turn.pushes.append(Outbound(row["channel"], row["chat_key"], Reply(
-            self.t(plang, "appt_cancelled_by_doctor", date=f["date"], time=f["time"], phone=html.escape(self.c.get("phone", ""))))))
-        ctx.turn.pushes.extend(self.offer_freed_slot(row))
+        body = self.t(plang, "appt_cancelled_by_doctor", date=f["date"], time=f["time"], phone=html.escape(self.c.get("phone", "")))
+        if reason:
+            body += "\n" + self.t(plang, "appt_cancel_reason", reason=html.escape(reason))
+        return row, [Outbound(row["channel"], row["chat_key"], Reply(body))] + self.offer_freed_slot(row)
+
+    def doctor_restore(self, appt_id: int) -> tuple:
+        """Undo a cancellation made by the doctor: only if the time is still ahead and free. Tells the patient."""
+        row = self.db.restore_cancelled(appt_id, self.now())
+        if not row:
+            return None, []
+        plang = row["lang"]
+        f = self.appt_fields(plang, row)
+        body = self.t(plang, "appt_restored_by_doctor", date=f["date"], time=f["time"], service=f["service"],
+                      phone=html.escape(self.c.get("phone", "")))
+        return row, [Outbound(row["channel"], row["chat_key"], Reply(body))]
 
     def block_cmd(self, ctx: _Ctx, arg: str, unblock: bool) -> None:
         """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""

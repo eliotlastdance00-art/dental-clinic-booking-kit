@@ -21,6 +21,7 @@ from ..config import DAYS, ROOT, ConfigError, resolve, text
 from ..core.plans import enabled, web_chat_settings
 from ..storage import Storage
 from . import views
+from .bookings import REASON_MAX, ActionError, Desk, parse_day
 from .overview import overview
 from .uploads import VIDEO_MAX, check
 
@@ -40,8 +41,9 @@ def _locales() -> dict[str, dict]:
 class AdminApp:
     def __init__(self, store: SettingsStore, auth: Auth, *, site_dir: Path, uploads_dir: Path,
                  health: Callable[[], dict] | None = None, secure_cookie: bool = False, chat=None,
-                 db: Storage | None = None, clock: Callable[[], datetime] | None = None):
+                 db: Storage | None = None, clock: Callable[[], datetime] | None = None, engine=None, send=None):
         self.store, self.auth = store, auth
+        self.desk = Desk(db, engine, send)    # Bookings page: read-only without the engine (python -m bot web)
         self.db = db                          # the bot's database for the Overview, or None (web-only mode without one)
         self.clock = clock                    # tests pass a fixed time; otherwise the clinic's local time
         self.chat = chat                      # WebChatChannel, or None when the bot is not running (python -m bot web)
@@ -171,11 +173,66 @@ class AdminApp:
         except Exception:                     # the Overview must never take the panel down
             log.exception("Overview data failed")
             data = overview(None, c, now, lang)
-        weekdays = self.locales.get(lang, self.locales["en"]).get("weekdays_short") or self.locales["en"]["weekdays_short"]
+        weekdays = self._weekdays(lang)
         body = views.dashboard(t, data, plan=raw.get("plan", "standard"), health=self.health() if self.health else None,
                                versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                                now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))
+
+    # ---------- bookings ----------
+    def _weekdays(self, lang: str) -> list[str]:
+        return self.locales.get(lang, self.locales["en"]).get("weekdays_short") or self.locales["en"]["weekdays_short"]
+
+    async def bookings(self, request: web.Request):
+        raw = self.store.load_raw()
+        t, lang = self._t(raw)
+        c = resolve(dict(raw))
+        now = self._now(c)
+        first = parse_day(request.query.get("from"), now.date())
+        flash = None
+        if request.query.get("done") in ("confirm", "cancel", "visited", "no_show", "undo"):
+            flash = ("ok", t("bk_done_" + request.query["done"]))
+        elif request.query.get("err") in ("bk_gone", "bk_read_only", "bk_reason_long", "bk_undo_gone", "bk_undo_taken"):
+            flash = ("error", t(request.query["err"]))
+        try:
+            days, changes = self.desk.days(c, lang, first, now), self.desk.changes(c, lang)
+            has_db = self.desk.db is not None
+        except Exception:                     # a broken database must not take the panel down
+            log.exception("Bookings list failed")
+            days, changes, has_db = [], [], False
+        body = views.bookings(t, days, changes, first=first, today=now.date(), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
+                              weekdays=self._weekdays(lang), has_db=has_db, can_edit=self.desk.can_edit and has_db, reason_max=REASON_MAX)
+        return self._page(request, raw, "bookings", body, flash)
+
+    def _back_to_bookings(self, form, **query) -> web.HTTPSeeOther:
+        raw = self.store.load_raw()
+        first = parse_day(form.get("from"), self._now(resolve(dict(raw))).date())
+        anchor = f"#b{query.pop('appt')}" if query.get("appt") else ""
+        query.pop("appt", None)
+        qs = "&".join(f"{k}={v}" for k, v in {"from": first.isoformat(), **query}.items())
+        return web.HTTPSeeOther(f"/admin/bookings?{qs}{anchor}")
+
+    async def booking_action(self, request: web.Request):
+        form = request[FORM]
+        appt, action = str(form.get("appt", "")), str(form.get("do", ""))
+        if not appt.isdigit():
+            raise web.HTTPBadRequest()
+        try:
+            await self.desk.act(int(appt), action, self._now(resolve(self.store.load_raw())), str(form.get("reason", "")))
+        except ActionError as err:
+            raise self._back_to_bookings(form, err=str(err), appt=appt)
+        raise self._back_to_bookings(form, done=action, appt=appt)
+
+    async def booking_undo(self, request: web.Request):
+        form = request[FORM]
+        change = str(form.get("change", ""))
+        if not change.isdigit():
+            raise web.HTTPBadRequest()
+        try:
+            await self.desk.undo(int(change), self._now(resolve(self.store.load_raw())))
+        except ActionError as err:
+            raise self._back_to_bookings(form, err=str(err))
+        raise self._back_to_bookings(form, done="undo")
 
     async def section(self, request: web.Request):
         name = request.match_info["section"]
@@ -370,6 +427,9 @@ class AdminApp:
         app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
         app.router.add_post("/admin/language", self.language)
         app.router.add_get("/admin/admin.js", self.script)
+        app.router.add_get("/admin/bookings", self.bookings)
+        app.router.add_post("/admin/bookings/action", self.booking_action)
+        app.router.add_post("/admin/bookings/undo", self.booking_undo)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
         app.router.add_get("/health", self.health_json)
         if self.chat is not None:

@@ -71,7 +71,7 @@ def setup_mode() -> None:
 class Web:
     """Admin panel + public website on the bot's event loop (only when WEB_PORT is set or `python -m bot web`)."""
 
-    def __init__(self, engine: Engine | None, health: Health | None, chat=None):
+    def __init__(self, engine: Engine | None, health: Health | None, chat=None, dispatcher=None):
         from .admin.auth import Auth
         from .admin.store import SettingsStore, data_dir
         from .web.site_builder import build_site
@@ -90,6 +90,8 @@ class Web:
         self.health = health
         self.chat = chat
         self.db = engine.db if engine else _existing_db()      # the Overview page reads it; web-only mode never creates one
+        self.engine = engine                                   # the Bookings page changes bookings only through the engine
+        self.send = dispatcher.send_all if dispatcher else None
         self._build = lambda: build_site(self.site_dir, self.store.resolved(), self.uploads, chat=chat is not None)
 
     def login_link(self) -> str:
@@ -102,7 +104,7 @@ class Web:
         await asyncio.get_running_loop().run_in_executor(None, self._build)
         app = AdminApp(self.store, self.auth, site_dir=self.site_dir, uploads_dir=self.uploads,
                        health=self.health.report if self.health else None, secure_cookie=self.base.startswith("https://"),
-                       chat=self.chat, db=self.db).app()
+                       chat=self.chat, db=self.db, engine=self.engine, send=self.send).app()
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, self.host, self.port).start()
@@ -163,7 +165,7 @@ def main() -> None:
     if os.getenv("WEB_PORT", "").strip():
         from .channels.webchat import WebChatChannel
         # the website chat answers only when the doctor's plan includes it (feature "web_chat")
-        web = Web(engine, health, chat=WebChatChannel(engine, dispatcher))
+        web = Web(engine, health, chat=WebChatChannel(engine, dispatcher), dispatcher=dispatcher)
     if web:
         engine.admin_link = web.login_link
 

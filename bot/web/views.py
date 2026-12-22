@@ -4,6 +4,7 @@ Every page gets `t` (admin texts in the doctor's language), `csrf` and a `get(na
 values, so a page re-rendered after a validation error shows what the doctor typed, with the errors next to it."""
 from __future__ import annotations
 
+from datetime import timedelta
 from html import escape as _escape
 from typing import Callable
 
@@ -89,11 +90,23 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .ov__table tbody th{overflow-wrap:anywhere}.ov__table tbody th .hint{display:block;font-weight:400}
 @media(max-width:480px){.ov__table{font-size:15px}.ov__table thead th{font-size:13px}}
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
-.ov__foot form{margin:0}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+.ov__foot form{margin:0}
+.bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:var(--s)}.bk__pick{display:flex;gap:6px;align-items:center;font-size:15px}
+.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
+.bk{padding:10px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:4px 0}.bk .actions{margin-top:6px}.bk form{margin:0}
+.bk__head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
+.st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--ink)}
+.st--confirmed,.st--visited{background:#E3F3EF;border-color:#9ED3C6;color:#0A5F59}.st--cancelled,.st--no_show{background:#FBEAEA;border-color:#E9B4B4;color:#8A1C1C}
+.st--to_mark,.st--not_confirmed{background:#FFF6E0;border-color:#EBCF8A;color:#6B4A00}
+.bk__cancel summary{list-style:none;display:inline-flex}.bk__cancel summary::-webkit-details-marker{display:none}
+.bk__cancel[open]{flex-basis:100%}.bk__cancel form{margin-top:8px;display:grid;gap:6px;max-width:460px}.bk__cancel label{display:grid;gap:4px}
+.btn--danger{background:var(--danger);color:#fff}.notice{background:#FFF6E0;border:1px solid #EBCF8A;border-radius:var(--r);padding:10px 12px}
+.bk__log li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+.bk__log li:first-child{border-top:0}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
 # The side menu: group titles without nesting, so every page stays one click away.
-NAV_GROUPS = [("nav_group_work", ["dashboard", "chat", "campaigns"]),
+NAV_GROUPS = [("nav_group_work", ["dashboard", "bookings", "chat", "campaigns"]),
               ("nav_group_site", ["profile", "contacts", "hours", "services", "media"]),
               ("nav_group_settings", ["appearance", "prices"])]
 SECTIONS = [s for _, items in NAV_GROUPS for s in items]
@@ -282,6 +295,69 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
             f'<button class="btn btn--secondary btn--small" {"disabled" if not versions else ""}>{e(t("undo"))}</button></form>')
     foot = f'<footer class="ov__foot"><p class="hint">{small}</p>{undo}</footer>'
     return f'<div class="ov__grid">{sec_today}{sec_wait}</div>{sec_last}{foot}'
+
+
+def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: str, weekdays: list[str], has_db: bool,
+             can_edit: bool, reason_max: int) -> str:
+    """The Bookings page: days from `first` (today and the next 7 by default), the doctor's actions, recent changes."""
+    prev_, next_ = first - timedelta(days=7), first + timedelta(days=7)
+    nav = (f'<form class="bk__nav" method="get" action="/admin/bookings">'
+           f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={prev_.isoformat()}">{e(t("bk_prev"))}</a>'
+           f'<label class="bk__pick">{e(t("bk_from"))} <input type="date" name="from" value="{first.isoformat()}"></label>'
+           f'<button class="btn btn--secondary btn--small">{e(t("bk_show"))}</button>'
+           + (f'<a class="btn btn--secondary btn--small" href="/admin/bookings">{e(t("bk_today"))}</a>' if first != today else "")
+           + f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={next_.isoformat()}">{e(t("bk_next"))}</a></form>')
+    if not has_db:
+        return nav + f'<p class="card hint">{e(t("ov_no_db"))}</p>'
+    out = [nav]
+    if not can_edit:
+        out.append(f'<p class="notice" role="note">{e(t("bk_read_only"))}</p>')
+    back = f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="from" value="{first.isoformat()}">'
+    for d in days:
+        day = d["day"]
+        label = _day(day, weekdays) + (f' · {t("bk_today_word")}' if day == today else "")
+        head = f'<h2>{e(label)}' + (f' <span class="st st--cancelled">{e(t("bk_closed_day"))}</span>' if d["closed"] else "") + "</h2>"
+        if not d["items"]:
+            out.append(f'<section class="card bk__day">{head}<p class="hint">{e(t("bk_none"))}</p></section>')
+            continue
+        items = []
+        for r in d["items"]:
+            src = e(t("ov_ch_" + r["channel"]) if r["channel"] in ("telegram", "webchat") else (r["channel"] or "—"))
+            if r["campaign"]:
+                src += f' · {e(t("bk_ad"))} <b>{e(r["campaign"])}</b>'
+            acts = []
+            for a in r["actions"]:
+                hidden = f'{back}<input type="hidden" name="appt" value="{r["id"]}"><input type="hidden" name="do" value="{a}">'
+                if a == "cancel":
+                    acts.append(f'<details class="bk__cancel"><summary class="btn btn--secondary btn--small">{e(t("bk_cancel"))}</summary>'
+                                f'<form method="post" action="/admin/bookings/action">{hidden}'
+                                f'<label>{e(t("bk_reason"))}<input type="text" name="reason" maxlength="{reason_max}" '
+                                f'placeholder="{e(t("bk_reason_example"))}"></label><p class="hint">{e(t("bk_reason_hint"))}</p>'
+                                f'<button class="btn btn--danger btn--small">{e(t("bk_cancel_send"))}</button></form></details>')
+                else:
+                    style = "primary" if a in ("confirm", "visited") else "secondary"
+                    acts.append(f'<form method="post" action="/admin/bookings/action">{hidden}'
+                                f'<button class="btn btn--{style} btn--small">{e(t("bk_do_" + a))}</button></form>')
+            phone = f' · <a href="tel:{e(r["phone"])}">{e(r["phone"])}</a>' if r["phone"] else ""
+            items.append(f'<li class="bk bk--{r["status"]}" id="b{r["id"]}"><div class="bk__head"><b class="ov__time">{e(r["time"])}–{e(r["end"])}</b>'
+                         f'<span class="st st--{r["status"]}">{e(t("bk_st_" + r["status"]))}</span></div>'
+                         f'<p class="bk__who"><b>{e(r["name"])}</b>{phone}</p><p class="bk__what">{e(r["service"])}</p>'
+                         f'<p class="hint">{e(t("bk_source"))}: {src}</p>'
+                         + (f'<div class="actions">{"".join(acts)}</div>' if acts else "") + "</li>")
+        out.append(f'<section class="card bk__day">{head}<ul class="bk__list">{"".join(items)}</ul></section>')
+    if changes:
+        rows = []
+        for ch in changes:
+            what = f'{_day(ch["start"].date(), weekdays)} {ch["start"]:%H:%M} · {ch["name"]} · {ch["service"]}'
+            reason = f'<br><span class="hint">{e(t("bk_reason"))}: {e(ch["reason"])}</span>' if ch["reason"] else ""
+            state = (f'<span class="hint">{e(t("bk_undone"))}</span>' if ch["undone"] else
+                     f'<form method="post" action="/admin/bookings/undo">{back}<input type="hidden" name="change" value="{ch["id"]}">'
+                     f'<button class="btn btn--secondary btn--small">{e(t("bk_undo"))}</button></form>' if ch["can_undo"] else "")
+            rows.append(f'<li><div><span class="hint">{e(_day(ch["at"].date(), weekdays))} {ch["at"]:%H:%M}</span> '
+                        f'<b>{e(t("bk_did_" + ch["action"]))}</b>: {e(what)}{reason}</div>{state}</li>')
+        out.append(f'<section class="card"><h2>{e(t("bk_changes"))}</h2><p class="hint">{e(t("bk_changes_hint"))}</p>'
+                   f'<ul class="bk__log">{"".join(rows)}</ul></section>')
+    return "".join(out)
 
 
 def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors: Errors, csrf: str, tabs: str = "") -> str:
