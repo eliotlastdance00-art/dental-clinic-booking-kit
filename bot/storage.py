@@ -78,6 +78,22 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requests (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_key   TEXT NOT NULL,
+    channel    TEXT NOT NULL,
+    chat_key   TEXT NOT NULL,
+    lang       TEXT NOT NULL,
+    kind       TEXT NOT NULL,              -- 'question' | 'unfinished'
+    text       TEXT,
+    service_id TEXT,
+    step       TEXT,
+    phone      TEXT,
+    created_at TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'new', -- 'new' | 'done'
+    notified   INTEGER NOT NULL DEFAULT 0,
+    done_at    TEXT
+);
 CREATE TABLE IF NOT EXISTS outbox (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     channel    TEXT NOT NULL,
@@ -404,3 +420,49 @@ class Storage:
 
     def outbox_prune(self, before: datetime) -> int:
         return self.db.execute("DELETE FROM outbox WHERE created_at < ?", (before.strftime(FMT),)).rowcount
+
+    # ---- open requests: questions for the doctor and unfinished bookings (nothing gets lost) ----
+    def add_request(self, *, user_key: str, channel: str, chat_key: str, lang: str, kind: str, now: datetime,
+                    text: str | None = None, service_id: str | None = None, step: str | None = None, phone: str | None = None) -> int:
+        cur = self.db.execute("INSERT INTO requests (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, created_at) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, now.strftime(FMT)))
+        return int(cur.lastrowid)
+
+    def get_request(self, req_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM requests WHERE id = ?", (req_id,)).fetchone()
+
+    def open_requests(self, limit: int = 30) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM requests WHERE status = 'new' ORDER BY id LIMIT ?", (limit,)).fetchall()
+
+    def unnotified_requests(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM requests WHERE status = 'new' AND notified = 0 ORDER BY id").fetchall()
+
+    def mark_requests_notified(self, ids: list[int]) -> None:
+        self.db.executemany("UPDATE requests SET notified = 1 WHERE id = ?", [(i,) for i in ids])
+
+    def request_done(self, req_id: int, now: datetime) -> sqlite3.Row | None:
+        """Mark one open request done. Returns it, or None if it was already done or does not exist."""
+        row = self.db.execute("SELECT * FROM requests WHERE id = ? AND status = 'new'", (req_id,)).fetchone()
+        if row:
+            self.db.execute("UPDATE requests SET status = 'done', done_at = ? WHERE id = ?", (now.strftime(FMT), req_id))
+        return row
+
+    def close_unfinished(self, user_key: str, now: datetime) -> None:
+        """The patient finished the booking after all: their open "unfinished" requests are done."""
+        self.db.execute("UPDATE requests SET status = 'done', done_at = ? WHERE user_key = ? AND kind = 'unfinished' AND status = 'new'",
+                        (now.strftime(FMT), user_key))
+
+    def prune_requests(self, before: datetime) -> int:
+        return self.db.execute("DELETE FROM requests WHERE created_at < ?", (before.strftime(FMT),)).rowcount
+
+    def stale_sessions(self, before: datetime, steps: tuple[str, ...]) -> list[tuple[str, dict]]:
+        """Sessions left in one of `steps` since `before` that have not been reminded yet."""
+        marks = ",".join("?" * len(steps))
+        rows = self.db.execute(f"SELECT user_key, state FROM sessions WHERE updated_at <= ? AND json_extract(state, '$.step') IN ({marks}) "
+                               "AND json_extract(state, '$.nudged') IS NULL", (before.strftime(FMT), *steps)).fetchall()
+        return [(r["user_key"], json.loads(r["state"])) for r in rows]
+
+    def prune_sessions(self, before: datetime) -> int:
+        """Forget conversations nobody touched since `before` (the patient starts again from the menu)."""
+        return self.db.execute("DELETE FROM sessions WHERE updated_at < ?", (before.strftime(FMT),)).rowcount

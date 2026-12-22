@@ -133,6 +133,12 @@ def validate(c: dict) -> None:
     for key in ["max_open_per_patient", "max_open_per_phone", "max_per_address_day"]:
         if key in b and (not isinstance(b[key], int) or isinstance(b[key], bool) or b[key] < 1):
             raise ConfigError(f"booking.{key} must be a whole number, 1 or more")
+    rq = c.get("requests", {})
+    if not isinstance(rq, dict):
+        raise ConfigError("requests must be an object: {\"abandoned_after_minutes\": 60, \"keep_days\": 30}")
+    for key, low in (("abandoned_after_minutes", 5), ("keep_days", 1)):
+        if key in rq and (not isinstance(rq[key], int) or isinstance(rq[key], bool) or rq[key] < low):
+            raise ConfigError(f"requests.{key} must be a whole number, {low} or more")
 
     hours = c["hours"]
     for d in DAYS:

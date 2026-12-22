@@ -63,7 +63,19 @@ scripts/prerender.mjs  renders the default language at build time
 - `/block 2030-01-15`, `/unblock …`, `/blocks`: close a day (vacation, conference, sick day)
 - `/stats [days]`: bookings, cancellation rate, confirmations, revenue, top services, busiest day, average rating
 - `/export`: all appointments as a CSV file that opens in Excel
+- `/requests`: open questions and unfinished bookings, each with a *Done* button
 - A morning summary of the day's appointments
+
+**No lost patients**
+- A message typed outside a booking still shows the menu, and also offers **"Send my question to the doctor"**. The bot asks for a phone number and says when to expect an answer, from the opening hours (lunch break, days off and holidays count as closed).
+- A booking left half-way gets **one** reminder to the patient after an hour, never a second one, and none after `/cancel`. The doctor gets a note with the service, the step reached and the phone if given. If the patient books after all, the note closes by itself.
+- While the clinic is open the doctor gets each request at once, with a *Done* button. Requests from closed hours come together in one message at opening time. Urgent call-backs still go at once, day or night.
+- A long list (many requests at night, or `/requests`) comes in several messages under Telegram's 4096-character limit; a request is never cut in two, and each message has the buttons for its own requests.
+- Requests, and conversations nobody touched, are deleted after 30 days. Both times can be changed in the config:
+
+```json
+"requests": {"abandoned_after_minutes": 60, "keep_days": 30}
+```
 
 **Patients:** "My appointments" to see and cancel visits, urgent help with a call-back request, and three languages picked automatically from Telegram settings.
 
