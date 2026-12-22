@@ -83,3 +83,22 @@
 .scene__smile { fill: none; stroke: var(--c-ink); stroke-width: 4; stroke-linecap: round; }
 .scene__shine { fill: var(--c-primary-soft); transform: translateX(180px) skewX(-20deg); }  /* final state: swept past */
 .scene__spark { fill: var(--c-primary); }
+
+/* website chat: messages, answer buttons, text field */
+.bubble { max-width: 88%; padding: var(--s-2) var(--s-3); border-radius: var(--r-md); line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }
+.bubble--bot { justify-self: start; background: var(--c-surface); border: var(--border); border-bottom-left-radius: var(--s-1); }
+.bubble--me { justify-self: end; background: var(--c-primary-soft); color: var(--c-ink); border-bottom-right-radius: var(--s-1); white-space: pre-wrap; }
+.bubble--note { justify-self: stretch; max-width: none; display: grid; gap: var(--s-2); justify-items: start; background: var(--c-danger-soft);
+  color: var(--c-danger); font-size: var(--fs-sm); }
+.replies { display: grid; gap: var(--s-2); }
+.replies__row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.reply { flex: 1 1 auto; min-height: var(--target); max-width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--c-primary); border-radius: var(--r-sm);
+  background: var(--c-surface); color: var(--c-primary); font: var(--fw-medium) var(--fs-sm)/1.25 var(--font); text-align: left; white-space: normal;
+  overflow-wrap: anywhere; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+@media (hover: hover) and (pointer: fine) { .reply:hover { background: var(--c-primary-soft); } }
+.composer { display: flex; gap: var(--s-2); padding: var(--s-3); border-top: var(--border); background: var(--c-surface); }
+.composer__input { flex: 1; min-width: 0; min-height: var(--target); padding: 0 var(--s-3); border: 1px solid var(--c-control); border-radius: var(--r-sm);
+  font: var(--fs-body) var(--font); color: var(--c-ink); background: var(--c-surface); }
+.composer__send { display: grid; place-items: center; width: var(--target); min-height: var(--target); flex: none; border: 0; border-radius: var(--r-sm);
+  background: var(--c-primary); color: var(--c-on-primary); cursor: pointer; }
+.composer__send:disabled { opacity: 0.5; cursor: progress; }

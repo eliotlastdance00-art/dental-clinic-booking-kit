@@ -1,8 +1,8 @@
 // Organisms: the page's sections. Each one is a region that can be re-rendered on its own.
-import { button, icon } from "./atoms.js";
+import { button, icon, iconButton } from "./atoms.js";
 import { esc, join } from "./html.js";
 import { scene } from "./scenes.js";
-import { alertBox, chipGroup, closureList, ctaGroup, currencySwitch, estimateSummary, faqItem, hoursTable, langMenu,
+import { alertBox, chatComposer, chipGroup, closureList, ctaGroup, currencySwitch, estimateSummary, faqItem, hoursTable, langMenu,
   portrait, serviceRow, statusPill, timeline, toothArch } from "./molecules.js";
 
 export const demoBanner = ({ text }) => text ? `<p class="demo" data-region="demo">${esc(text)}</p>` : "";
@@ -124,3 +124,21 @@ export const estimateBar = (view) => `
 
 export const actionBar = ({ call, book }) => `
   <div class="actionbar" data-region="actionbar">${call ? button({ ...call, variant: "secondary" }) : ""}${button(book)}</div>`;
+
+// ---------- website chat ----------
+/** Opens the chat (desktop; on phones the action bar's book button does it). Without JavaScript it is a plain link
+ * to Telegram or the phone, so the page still works where the chat cannot. */
+export const chatLauncher = (view) => view ? `
+  <a class="chat-launcher" href="${esc(view.href)}" data-action="chat-open" data-region="chat-launcher">${icon("chat")}<span>${esc(view.label)}</span></a>` : "";
+
+/** The chat panel. Lives outside #app, so re-rendering the page never touches the conversation. */
+export const chatPanel = ({ title, closeLabel, logLabel, composer }) => `
+  <section class="chat" id="chat" role="dialog" aria-modal="false" aria-labelledby="chat-title" hidden>
+    <header class="chat__head">
+      <h2 class="chat__title" id="chat-title">${esc(title)}</h2>
+      ${iconButton({ name: "close", label: closeLabel, action: null, extra: { "data-chat": "close" } })}
+    </header>
+    <p class="chat__status" role="status" data-chat="status"></p>
+    <div class="chat__log" role="log" aria-live="polite" aria-relevant="additions" aria-label="${esc(logLabel)}" tabindex="0" data-chat="log"></div>
+    <div data-chat="composer">${chatComposer(composer)}</div>
+  </section>`;

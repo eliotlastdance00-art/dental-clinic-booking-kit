@@ -73,3 +73,24 @@
   border-radius: 50%; background: var(--c-primary-soft); color: var(--c-primary); font-weight: var(--fw-bold); }
 .steps p { color: var(--c-muted); margin-top: var(--s-1); }
 @media (min-width: 900px) { .journey__grid { grid-template-columns: 6fr 5fr; gap: var(--s-8); } }
+
+/* website chat. Phones: a sheet above the call/book bar, which stays visible. Desktop: a panel in the corner. */
+.chat { position: fixed; z-index: 40; left: 0; right: 0; bottom: var(--actionbar-h); display: flex; flex-direction: column;
+  height: min(620px, calc(100dvh - var(--actionbar-h) - var(--s-6))); background: var(--c-bg); border-top: var(--border);
+  border-radius: var(--r-md) var(--r-md) 0 0; box-shadow: var(--shadow); }
+.chat[hidden] { display: none; }
+.chat__head { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border-bottom: var(--border); }
+.chat__title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-h3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat__status { padding: 0 var(--s-4); color: var(--c-warn); font-size: var(--fs-sm); }
+.chat__status:empty { display: none; }
+.chat__log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
+.chat__log[aria-busy="true"]::after { content: "…"; justify-self: start; color: var(--c-muted); }
+.chat-launcher { display: none; }
+@media (min-width: 900px) {
+  .chat { left: auto; right: var(--s-5); bottom: var(--s-5); width: 380px; height: min(620px, calc(100dvh - var(--s-8))); border: var(--border); border-radius: var(--r-md); }
+  .chat-launcher { position: fixed; z-index: 35; right: var(--s-5); bottom: var(--s-5); display: inline-flex; align-items: center; gap: var(--s-2);
+    min-height: 52px; padding: 0 var(--s-5); border-radius: var(--r-pill); background: var(--c-primary); color: var(--c-on-primary);
+    font-weight: var(--fw-medium); text-decoration: none; box-shadow: var(--shadow); }
+  body:has(.estimate:not([hidden])) .chat-launcher, body:has(.estimate:not([hidden])) .chat { bottom: calc(64px + var(--s-4)); }
+  .has-chat .chat-launcher { display: none; }
+}

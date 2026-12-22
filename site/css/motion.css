@@ -52,3 +52,9 @@
   .helper__result { transform: none; }
   @starting-style { .helper__result { transform: none; } }
 }
+
+/* 5. Website chat: new messages ease in; nothing moves with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .bubble, .replies { transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
+  @starting-style { .bubble, .replies { opacity: 0; transform: translateY(4px); } }
+}

@@ -28,7 +28,8 @@ const modules = [];
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
-    else if (name.endsWith(".js") && name !== "app.js") modules.push(relative(out, p));
+    // the chat's client and controller load only when a patient opens the chat: no preload on slow networks
+    else if (name.endsWith(".js") && name !== "app.js" && !["client.js", "controller.js", "sse.js"].includes(name)) modules.push(relative(out, p));
   }
 })(site("js"));
 

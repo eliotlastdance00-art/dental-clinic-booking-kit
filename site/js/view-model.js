@@ -14,13 +14,21 @@ export function initialState(clinic) {
   return { lang: clinic.default_language, currency: clinic.currency.base, estimate: [], tooth: null, symptom: null, open: [], interacted: false };
 }
 
+/** The website chat runs only on the bot's own server (it writes `chat_endpoint`) and when the plan includes it.
+ * On GitHub Pages or any static host there is no endpoint, so booking stays a Telegram link or a phone call. */
+export const chatOn = (clinic) => has(clinic, "web_chat") && !!clinic.chat_endpoint;
+
 function booking(clinic, t) {
   const tel = "tel:" + String(clinic.phone || "").replace(/[^\d+]/g, "");
   const bot = String(clinic.telegram_bot_username || "").replace(/^@/, "");
   const url = (sid) => (bot ? `https://t.me/${encodeURIComponent(bot)}?start=${sid ? "book_" + sid : "book"}` : tel);
-  const main = bot ? { label: t("book_cta"), href: url(), iconName: "telegram", external: true }
-                   : { label: t("call_to_book"), href: tel, iconName: "phone" };
-  return { tel, bot, url, main };
+  const chat = chatOn(clinic);
+  // with the chat, every book button opens it; the link underneath still works without JavaScript
+  const opens = (sid) => (chat ? { "data-action": "chat-open", "data-value": sid || null } : {});
+  const main = chat ? { label: t("book_cta"), href: url(), iconName: "chat", extra: opens() }
+    : bot ? { label: t("book_cta"), href: url(), iconName: "telegram", external: true }
+    : { label: t("call_to_book"), href: tel, iconName: "phone" };
+  return { tel, bot, url, main, chat, opens };
 }
 
 const SCENE = { orthodontist: "ortho", implantologist: "implant", pediatric: "kids" };
@@ -73,11 +81,12 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
           urgent: symptom.urgent ? { text: t("symptom_urgent"), action: { label: `${t("call_now")} ${clinic.phone || ""}`, href: book.tel, iconName: "phone" } } : null,
           title: t("symptom_suggest"),
           services: symptom.services.map((sid) => services.find((s) => s.id === sid)).filter(Boolean)
-            .map((s) => ({ label: p(s.name), price: money(s.price).main, book: { href: book.url(s.id), external: !!book.bot } })),
+            .map((s) => ({ label: p(s.name), price: money(s.price).main,
+              book: { href: book.url(s.id), external: !!book.bot && !book.chat, extra: book.opens(s.id) } })),
           disclaimer: t("symptom_disclaimer"),
         } : null,
       } : null,
-      cta: { primary: book.main, secondary: book.bot ? { label: clinic.phone, href: book.tel, iconName: "phone" } : { label: t("see_services"), href: "#services" } },
+      cta: { primary: book.main, secondary: book.bot || book.chat ? { label: clinic.phone, href: book.tel, iconName: "phone" } : { label: t("see_services"), href: "#services" } },
     },
     about: {
       title: t("about_title"),
@@ -97,7 +106,8 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
       currency: displayCurrencies(cur).length > 1 ? { label: t("currency_label"), items: displayCurrencies(cur).map((code) => ({ code, active: code === state.currency })) } : null,
       rows: services.map((s) => ({
         id: s.id, name: p(s.name), duration: t("duration_min", { n: s.duration }), priceView: money(s.price), description: p(s.description),
-        book: { label: t("book_this"), href: book.url(s.id), iconName: book.bot ? "telegram" : "phone", external: !!book.bot },
+        book: { label: t("book_this"), href: book.url(s.id), iconName: book.chat ? "chat" : book.bot ? "telegram" : "phone",
+                external: !!book.bot && !book.chat, extra: book.opens(s.id) },
         estimate: has(clinic, "price_estimate") ? { checked: estimate.includes(s.id), label: t("estimate_add") } : null,
         open: state.open.includes(s.id),
       })),
@@ -127,6 +137,18 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
       title: t("estimate_title"), count: t("estimate_items", { n: estimate.length }), total: money(total(estimate, services)),
       clear: { label: t("estimate_clear"), action: "estimate-clear" },
     } : null,
-    actionBar: { call: book.bot ? { label: t("call"), href: book.tel, iconName: "phone" } : null, book: book.main },
+    actionBar: { call: book.bot || book.chat ? { label: t("call"), href: book.tel, iconName: "phone" } : null, book: book.main },
+    chat: book.chat ? {
+      endpoint: clinic.chat_endpoint,
+      launcher: { label: t("chat_open"), href: book.url() },
+      fallback: book.bot ? { label: t("book_cta"), href: book.url(), iconName: "telegram", external: true }
+        : { label: t("call_to_book"), href: book.tel, iconName: "phone" },
+      texts: {
+        title: t("chat_title"), close: t("chat_close"), log: t("chat_log"), input: t("chat_input"), phone: t("chat_input_phone"),
+        send: t("chat_send"), you: t("chat_you"), bot: t("chat_bot"), replies: t("chat_replies"), connecting: t("chat_connecting"),
+        reconnecting: t("chat_reconnecting"), offline: t("chat_offline"), retry: t("chat_retry"), slow: t("chat_slow"),
+        off: t("chat_unavailable"), error: t("chat_error"), tooLong: t("chat_too_long"),
+      },
+    } : null,
   };
 }

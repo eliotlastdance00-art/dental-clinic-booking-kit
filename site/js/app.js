@@ -35,11 +35,27 @@ function restoreFocus(key) {
   if (el) el.focus({ preventScroll: true });
 }
 
+let chat = null;   // the website chat, loaded on first use
+
 function renderAll() {
   const key = focusKey();
-  app.innerHTML = page(view());
+  const vm = view();
+  app.innerHTML = page(vm);
   document.documentElement.lang = state.lang;
+  if (chat) chat.relabel(vm.chat);
   restoreFocus(key);
+}
+
+async function openChat(serviceId, el) {
+  try {
+    if (!chat) {
+      const { createChat } = await import("./chat/controller.js");
+      chat = chat || createChat({ view: view().chat, lang: () => state.lang });
+    }
+    chat.open(serviceId, el);
+  } catch {
+    location.href = el.href;   // the chat could not load (offline): the link underneath is Telegram or the phone
+  }
 }
 
 function renderRegions(...names) {
@@ -77,6 +93,12 @@ const actions = {
   tooth: (n) => { const num = Number(n); state.tooth = state.tooth === num ? null : num; renderRegions("hero"); },
   symptom: (id) => { state.symptom = state.symptom === id ? null : id; renderRegions("hero"); },
   "estimate-clear": () => { state.estimate = []; store.set("estimate", []); renderRegions("services", "estimate"); },
+  "chat-open": (serviceId, ev) => {
+    const el = ev.target.closest("[data-action]");
+    if (!view().chat || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;   // no chat here, or "open in new tab"
+    ev.preventDefault();
+    openChat(serviceId, el);
+  },
   video: (src, ev) => {
     const video = document.createElement("video");
     Object.assign(video, { src, controls: true, autoplay: true, playsInline: true, preload: "metadata" });
