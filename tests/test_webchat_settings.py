@@ -34,13 +34,15 @@ def test_bad_chat_settings_are_refused(bad):
         validate({**load_clinic(), "web_chat": bad})
 
 
-def test_greeting_form_keeps_line_breaks_and_needs_every_language():
+def test_greeting_form_keeps_line_breaks_and_needs_the_main_language():
     raw = {"languages": ["en", "ru", "tk"]}
     new, errors = F.apply_chat(raw, F.SimpleForm({"enabled": "on", "greeting_en": "Hello!\n\n\n\nBook  below.", "greeting_ru": "Привет!",
                                                   "greeting_tk": "Salam!"}))
     assert not errors and new["web_chat"] == {"enabled": True, "greeting": {"en": "Hello!\n\nBook below.", "ru": "Привет!", "tk": "Salam!"}}
-    new, errors = F.apply_chat(raw, F.SimpleForm({"greeting_en": "Only English"}))
-    assert errors == {"greeting_ru": "required", "greeting_tk": "required"}
+    new, errors = F.apply_chat(raw, F.SimpleForm({"greeting_en": "Only English"}))      # #52: others fall back to it
+    assert not errors and new["web_chat"]["greeting"] == {"en": "Only English"}
+    _, errors = F.apply_chat(raw, F.SimpleForm({"greeting_ru": "Только русский"}))
+    assert errors == {"greeting_en": "main_required"}
     new, errors = F.apply_chat(raw, F.SimpleForm({}))
     assert not errors and new["web_chat"] == {"enabled": False}          # unticked box = off, empty = standard greeting
     _, errors = F.apply_chat(raw, F.SimpleForm({"enabled": "on", "greeting_en": "x" * 601, "greeting_ru": "a", "greeting_tk": "b"}))
@@ -82,7 +84,7 @@ def test_admin_change_is_live_without_a_restart(tmp_path):
         form = {"csrf": csrf, "greeting_en": "", "greeting_ru": "", "greeting_tk": ""}   # box unticked: off
         assert (await client.post("/admin/chat", data=form, allow_redirects=False)).status == 303
         assert (await client.post("/chat/api/send", json={"action": "menu"})).status == 404
-        r = await client.post("/admin/chat", data={"csrf": csrf, "greeting_en": "only en"})
+        r = await client.post("/admin/chat", data={"csrf": csrf, "greeting_ru": "только ru"})      # no main language
         assert r.status == 400 and "aria-invalid" in await r.text()
     async def go():
         async with TestClient(TestServer(app), cookie_jar=CookieJar(unsafe=True)) as client:

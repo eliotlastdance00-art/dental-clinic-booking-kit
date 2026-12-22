@@ -359,7 +359,15 @@
     "nav_group_settings": "Sazlamalar",
     "menu": "Menýu",
     "menu_label": "Bölümler",
-    "panel_language": "Paneliň dili"
+    "panel_language": "Paneliň dili",
+    "lang_main": "esasy dil",
+    "lang_empty": "{n} boş",
+    "lang_full": "hemmesi doly",
+    "lang_copy": "{main} tekstini boş {lang} meýdançalaryna göçürmek",
+    "lang_tabs": "Meýdançalaryň dili",
+    "lang_hint": "Diňe {main} (esasy dil) hökmany. Boş dilde sahypada we botda {main} teksti görkeziler.",
+    "lang_copied": "{main} teksti boş {lang} meýdançalaryna göçürildi. Terjimäni barlaň, soň ýatda saklaň.",
+    "err_main_required": "Muny esasy dilde hem dolduryň: boş diller şondan alýar."
   },
   "setup": {
     "title": "Telegram botuňyzy birikdiriň",

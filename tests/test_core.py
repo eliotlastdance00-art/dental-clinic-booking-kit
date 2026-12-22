@@ -24,9 +24,9 @@ def test_default_config_is_valid():
 
 @pytest.mark.parametrize("mutate, message", [
     (lambda c: c["hours"].update(mon=["18:00", "09:00"]), "opening time"),
-    (lambda c: c["doctor"]["name"].pop("tk"), "doctor.name"),
+    (lambda c: c["doctor"]["name"].pop(c["default_language"]), "doctor.name"),   # #52: only the main language is required
     (lambda c: c["doctor"].update(practising_since=1700), "practising_since"),
-    (lambda c: c["services"][0]["name"].pop("tk"), "missing translations"),
+    (lambda c: c["services"][0]["name"].pop(c["default_language"]), "main language"),
     (lambda c: c.update(timezone="Mars/Base"), "timezone"),
     (lambda c: c["services"].append(copy.deepcopy(c["services"][0])), "duplicate service"),
     (lambda c: c["hours"].pop("sun"), "hours.sun"),

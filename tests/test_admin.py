@@ -101,8 +101,10 @@ def test_profile_form():
     assert errors == {"edu_year_2": "year"}
     assert raw["doctor"]["name"]["ru"] == "Dr. A" and "title" not in raw["doctor"] and raw["doctor"]["practising_since"] == 2010
     assert raw["doctor"]["education"] == [{"year": 2015, "text": {"en": "Degree", "ru": "Degree", "tk": "Degree"}}]
-    _, errors = apply_profile(TEMPLATE, SimpleForm({"name_en": "Only English", "since": "abc"}))
-    assert errors == {"name_ru": "required", "name_tk": "required", "since": "year"}
+    raw, errors = apply_profile(TEMPLATE, SimpleForm({"name_en": "Only English", "since": "abc"}))   # #52: main language only
+    assert errors == {"since": "year"} and raw["doctor"]["name"] == {"en": "Only English", "ru": "", "tk": ""}
+    _, errors = apply_profile(TEMPLATE, SimpleForm({"name_ru": "Только русский"}))
+    assert errors == {"name_en": "main_required"}
 
 
 def test_contacts_form_checks_phone_url_and_bot():

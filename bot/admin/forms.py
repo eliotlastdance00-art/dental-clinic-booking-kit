@@ -42,30 +42,55 @@ def _text(form: Form, name: str) -> str:
     return " ".join(str(form.get(name, "") or "").split())[:MAX_TEXT]
 
 
-def _translations(form: Form, prefix: str, langs: list[str], errors: dict, required: bool = True) -> dict | None:
+def _main(raw: dict) -> str:
+    """The main language: the one the doctor must fill in; empty languages show it on the site and in the bot."""
+    return raw.get("default_language") or raw["languages"][0]
+
+
+def _translations(form: Form, prefix: str, langs: list[str], errors: dict, required: bool = True,
+                  main: str | None = None) -> dict | None:
+    """{lang: text} from <prefix>_<lang> fields. Only the main language is needed: other languages may stay empty
+    (they fall back to it). A text in another language without one in the main language is an error."""
+    main = main or langs[0]
     out = {lang: _text(form, f"{prefix}_{lang}") for lang in langs}
     if not any(out.values()):
         if required:
-            errors[f"{prefix}_{langs[0]}"] = "required"
+            errors[f"{prefix}_{main}"] = "required"
         return None
-    for lang, v in out.items():
-        if not v:
-            errors[f"{prefix}_{lang}"] = "required"
+    if not out[main]:
+        errors[f"{prefix}_{main}"] = "main_required"
     return out
+
+
+def copy_from_main(form: Form, target: str, main: str) -> dict:
+    """The posted form with every empty <field>_<target> filled from <field>_<main>, for the doctor to translate.
+    A filled field is never overwritten. Returns plain data for SimpleForm (lists for repeated fields)."""
+    keys = list(dict.fromkeys(form.data if isinstance(form, SimpleForm) else form.keys()))
+    data = {k: list(form.getall(k, [])) for k in keys if k != "csrf"}
+    for key in keys:
+        if not key.endswith(f"_{main}"):
+            continue
+        twin = key[: -len(main)] + target
+        src, dst = list(form.getall(key, [])), list(form.getall(twin, []))
+        dst += [""] * (len(src) - len(dst))
+        data[twin] = [d if str(d).strip() else s for s, d in zip(src, dst)] + dst[len(src):]
+    data.pop("copy_lang", None)
+    return data
 
 
 def apply_profile(raw: dict, form: Form) -> tuple[dict, dict]:
     c, errors, langs = copy.deepcopy(raw), {}, raw["languages"]
     doctor = dict(c.get("doctor") or {})
-    name = _translations(form, "name", langs, errors)
+    main = _main(raw)
+    name = _translations(form, "name", langs, errors, main=main)
     if name:
         doctor["name"] = name
-    title = _translations(form, "title", langs, errors, required=False)
+    title = _translations(form, "title", langs, errors, required=False, main=main)
     if title:
         doctor["title"] = title
     else:
         doctor.pop("title", None)          # back to the specialty's title
-    bio = _translations(form, "bio", langs, errors, required=False)
+    bio = _translations(form, "bio", langs, errors, required=False, main=main)
     if bio:
         doctor["bio"] = bio
     else:
@@ -89,8 +114,8 @@ def apply_profile(raw: dict, form: Form) -> tuple[dict, dict]:
         if not (y.isdigit() and 1950 <= int(y) <= date.today().year):
             errors[f"edu_year_{i}"] = "year"
             continue
-        if not all(row.values()):
-            errors[f"edu_text_{i}"] = "required"
+        if not row[main]:
+            errors[f"edu_text_{i}"] = "main_required"
             continue
         education.append({"year": int(y), "text": row})
     doctor["education"] = sorted(education, key=lambda e: e["year"])
@@ -105,7 +130,7 @@ def apply_contacts(raw: dict, form: Form) -> tuple[dict, dict]:
         errors["phone"] = "phone"
     else:
         c["phone"] = phone
-    address = _translations(form, "address", langs, errors)
+    address = _translations(form, "address", langs, errors, main=_main(raw))
     if address:
         c["address"] = address
     map_url = _text(form, "map_url")
@@ -191,8 +216,8 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
         except (ValueError, IndexError):
             errors[f"duration_{i}"] = "duration"
             continue
-        if not all(name.values()):
-            errors[f"name_{i}"] = "required"
+        if not name[_main(raw)]:
+            errors[f"name_{i}"] = "main_required"
             continue
         base.update(id=sid, price=int(price) if price.is_integer() else price, duration=duration, name=name,
                     description={lang: desc[lang] or base.get("description", {}).get(lang, "") for lang in langs})
@@ -284,10 +309,9 @@ def apply_chat(raw: dict, form: Form) -> tuple[dict, dict]:
             errors[f"greeting_{lang}"] = "too_long"
         elif value:
             greeting[lang] = value
-    if greeting and len(greeting) != len(langs):
-        for lang in langs:
-            if lang not in greeting and f"greeting_{lang}" not in errors:
-                errors[f"greeting_{lang}"] = "required"     # all languages or none, so no patient gets an empty greeting
+    main = _main(raw)
+    if greeting and main not in greeting and f"greeting_{main}" not in errors:
+        errors[f"greeting_{main}"] = "main_required"      # other languages fall back to the main one, so it is needed
     c["web_chat"] = {"enabled": bool(form.get("enabled")), **({"greeting": greeting} if greeting else {})}
     return c, errors
 
