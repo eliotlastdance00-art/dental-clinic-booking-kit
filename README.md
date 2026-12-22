@@ -184,7 +184,9 @@ No token to copy into files. Start the server with `python -m bot`: without a bo
 The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
 
 - **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password).
-- **Pages:** profile, contacts, hours, services and prices, specialty and look (colours, languages, panel language), exchange rates, photo and video, website chat.
+- **Menu:** grouped pages, always one click away. **Work:** overview, website chat, ad links. **My website:** profile, contacts, hours, services and prices, photo and video. **Settings:** specialty and look, exchange rates. From 900 px the menu is a side bar; on a phone a sticky bar names the page and has a **Menu** button (works without JavaScript).
+- **Panel language:** TK / RU / EN buttons in the header of every page (only the clinic's languages). The choice is also used for the bot's messages to the doctor.
+- **Screenshots for review:** the *Admin screenshots* workflow (on pull requests that change the panel, or by hand) takes 1280 px and 390 px pictures in every language and keeps them as a run artifact: `python scripts/admin_demo.py login.txt` + `node scripts/admin_screenshots.mjs login.txt out/`.
 - **Saving:** every save is checked with the same rules as the bot. Bad input is shown next to the field and never saved. The last 20 versions are kept and **Undo** brings the previous one back.
 - **Live changes:** the bot and the website use new settings right away, without a restart.
 - **Security:** one-time hashed login tokens, `HttpOnly` + `SameSite=Strict` cookie (`Secure` behind https), CSRF tokens, strict Content-Security-Policy, uploads checked by content (photo ≤ 2 MB, video ≤ 30 MB).

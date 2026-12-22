@@ -53,7 +53,9 @@ class AdminApp:
         t, lang = self._t(raw)
         sid = request.cookies.get(COOKIE)
         doctor = resolve(dict(raw))["name"]
-        html = views.layout(t, doctor=doctor, active=active, body=body, csrf=self.auth.session(sid).csrf, flash=flash, lang=lang)
+        langs = [(code, self.locales.get(code, {}).get("language_name", code)) for code in raw.get("languages", [])]
+        html = views.layout(t, doctor=doctor, active=active, body=body, csrf=self.auth.session(sid).csrf, flash=flash, lang=lang,
+                            langs=langs)
         return web.Response(text=html, content_type="text/html", status=status)
 
     def _flash(self, request, raw: dict):
@@ -127,6 +129,23 @@ class AdminApp:
             raise web.HTTPSeeOther("/admin/?undo_none=1")
 
     # ---------- pages ----------
+    async def language(self, request: web.Request):
+        """Panel language from the header switch: saves owner_language (the bot's messages to the doctor follow it too)
+        and goes back to the page it came from. Only the clinic's languages; only admin pages as the way back."""
+        data, raw = request[FORM], self.store.load_raw()
+        code = str(data.get("lang", ""))
+        if code not in raw.get("languages", []):
+            raise web.HTTPBadRequest(text="unknown language")
+        back = str(data.get("back", ""))
+        if back not in {views.href(s) for s in views.SECTIONS}:
+            back = "/admin/"
+        if raw.get("owner_language") != code:
+            raw["owner_language"] = code
+            problem = await self._save(raw)
+            if problem:
+                raise web.HTTPBadRequest(text=problem)
+        raise web.HTTPSeeOther(back)
+
     async def dashboard(self, request: web.Request):
         raw = self.store.load_raw()
         t, _ = self._t(raw)
@@ -306,6 +325,7 @@ class AdminApp:
         app.router.add_get("/admin", self.to_dashboard)
         app.router.add_post("/admin/media/remove", self.remove_media)
         app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
+        app.router.add_post("/admin/language", self.language)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
         app.router.add_get("/health", self.health_json)
         if self.chat is not None:

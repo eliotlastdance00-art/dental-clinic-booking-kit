@@ -353,7 +353,13 @@
     "camp_copy_hint": "Click a link field, select all and copy.",
     "camp_remove": "Remove",
     "err_code": "Use 2–16 lowercase Latin letters or digits.",
-    "err_too_many": "There are already 50 ad links; remove one first."
+    "err_too_many": "There are already 50 ad links; remove one first.",
+    "nav_group_work": "Work",
+    "nav_group_site": "My website",
+    "nav_group_settings": "Settings",
+    "menu": "Menu",
+    "menu_label": "Sections",
+    "panel_language": "Panel language"
   },
   "setup": {
     "title": "Connect your Telegram bot",
