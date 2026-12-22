@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import re
 import secrets
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from ..core.engine import Engine
@@ -157,6 +158,12 @@ class WebChatChannel:
             text = ""     # doctor commands are not available here; the engine answers with the patient help
         return Incoming(text=text, **base)
 
+    def origin(self, ip: str) -> str:
+        """The visitor's address, keyed-hashed with a secret kept in the database: enough to count bookings per address
+        and day, without storing the address itself."""
+        key = self.engine.db.secret("webchat-origin").encode()
+        return hmac.new(key, ip.encode(), hashlib.sha256).hexdigest()[:32]
+
     async def handle(self, token: str | None, body: object, ip: str) -> Result:
         """One message or button press from the website. Returns the engine's replies for this visitor."""
         if not self.enabled:
@@ -171,7 +178,8 @@ class WebChatChannel:
             vid = self.visitor(token)
         if not self.visitor_limit.allow(vid):
             raise ChatError(429, "slow_down")
-        turn: Turn = self.engine.handle(self.to_incoming(vid, body))
+        inc = self.to_incoming(vid, body)
+        turn: Turn = self.engine.handle(replace(inc, origin=self.origin(ip)))
         await self.dispatcher.send_all(turn.pushes)
         # No outbox position here: messages waiting in the outbox (a reminder) are read by the stream or the inbox
         # from the position the widget last saw, so a reply can never make the widget skip them.

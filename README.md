@@ -58,7 +58,8 @@ scripts/prerender.mjs  renders the default language at build time
 
 **For the doctor**
 - Instant alerts for new and cancelled bookings, urgent call-back requests and low ratings
-- `/today`, `/tomorrow`: schedule with attendance status (✅ confirmed / ❔ not yet)
+- `/today`, `/tomorrow`: schedule with booking numbers and attendance status (✅ confirmed / ❔ not yet)
+- **False bookings:** every new-booking alert has a *Cancel this booking* button (with a confirmation); `/drop 12` cancels booking #12. The patient gets a message and the time is offered to the waiting list.
 - `/block 2030-01-15`, `/unblock …`, `/blocks`: close a day (vacation, conference, sick day)
 - `/stats [days]`: bookings, cancellation rate, confirmations, revenue, top services, busiest day, average rating
 - `/export`: all appointments as a CSV file that opens in Excel
@@ -86,7 +87,7 @@ Everything specific to a doctor lives in [`config/clinic.json`](config/clinic.js
 | `feedback` | Feedback request delay and your Google review link |
 | `languages`, `default_language`, `owner_language` | Which languages to offer, and the language for the doctor's alerts |
 | `hours`, `breaks`, `timezone` | Opening hours per weekday (`null` = closed) and breaks |
-| `booking` | Slot size, days ahead, minimum notice, reminder times, attendance reminder, waiting list, morning summary time |
+| `booking` | Slot size, days ahead, minimum notice, reminder times, attendance reminder, waiting list, morning summary time, booking limits (below) |
 | `services` | Optional: your own list (id, duration in minutes, price, name, description, `recall_months`); otherwise the preset's |
 | `faq` | Optional: your own questions and answers; otherwise the preset's plus common booking questions |
 | `telegram_bot_username` | Your bot's username, used by the website buttons |
@@ -94,6 +95,20 @@ Everything specific to a doctor lives in [`config/clinic.json`](config/clinic.js
 The bot checks the config at start-up and gives a clear error if something is missing, for example a missing translation, an unknown specialty or a symptom that points to a service that does not exist.
 
 Interface texts live in `locales/en.json`, `locales/ru.json` and `locales/tk.json`. To add a language, add a locale file and add the language code and translations to `clinic.json`.
+
+### Booking limits
+
+So that nobody can fill the doctor's calendar with false bookings, the bot limits open bookings (future, not cancelled).
+Past visits and cancelled bookings do not count; cancelling frees a place. The waiting list follows the same limits.
+
+| Setting in `booking` | Default | Counts |
+|---|---|---|
+| `max_open_per_patient` | 3 | open bookings of one patient (one Telegram account or one website visitor) |
+| `max_open_per_phone` | 3 | open bookings with the same phone number, however it is written (`+993 61 234567` = `0099361234567`) |
+| `max_per_address_day` | 20 | bookings made on the website chat from one network address in one day (many patients can share an address, so keep it generous); the address is stored only as a keyed hash |
+
+The limits are checked in the same database transaction that saves the booking. Over a limit the patient gets a
+friendly message with the clinic's phone number, and nothing about other bookings with the same number.
 
 ## Quick start
 

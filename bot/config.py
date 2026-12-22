@@ -130,6 +130,9 @@ def validate(c: dict) -> None:
         raise ConfigError("booking.min_notice_minutes must be 0 or more")
     if not all(isinstance(h, (int, float)) and h > 0 for h in b.get("reminder_hours", [])):
         raise ConfigError("booking.reminder_hours must be positive numbers")
+    for key in ["max_open_per_patient", "max_open_per_phone", "max_per_address_day"]:
+        if key in b and (not isinstance(b[key], int) or isinstance(b[key], bool) or b[key] < 1):
+            raise ConfigError(f"booking.{key} must be a whole number, 1 or more")
 
     hours = c["hours"]
     for d in DAYS:
