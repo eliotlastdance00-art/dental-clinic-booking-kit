@@ -160,7 +160,8 @@ class AdminApp:
         raise web.HTTPSeeOther(back)
 
     async def script(self, request: web.Request):
-        return web.FileResponse(Path(__file__).parent / "static" / "admin.js", headers={"Content-Type": "text/javascript; charset=utf-8"})
+        name = request.match_info.get("name", "admin")         # admin.js (language tabs) or dirty.js (unsaved changes)
+        return web.FileResponse(Path(__file__).parent / "static" / f"{name}.js", headers={"Content-Type": "text/javascript; charset=utf-8"})
 
     def _now(self, c: dict) -> datetime:
         if self.clock:
@@ -459,7 +460,7 @@ class AdminApp:
         app.router.add_post("/admin/media/remove", self.remove_media)
         app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
         app.router.add_post("/admin/language", self.language)
-        app.router.add_get("/admin/admin.js", self.script)
+        app.router.add_get(r"/admin/{name:admin|dirty}.js", self.script)
         app.router.add_get("/admin/bookings", self.bookings)
         app.router.add_post("/admin/bookings/action", self.booking_action)
         app.router.add_post("/admin/bookings/undo", self.booking_undo)
