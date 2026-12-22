@@ -71,10 +71,11 @@ scripts/prerender.mjs  renders the default language at build time
 - A booking left half-way gets **one** reminder to the patient after an hour, never a second one, and none after `/cancel`. The doctor gets a note with the service, the step reached and the phone if given. If the patient books after all, the note closes by itself.
 - While the clinic is open the doctor gets each request at once, with a *Done* button. Requests from closed hours come together in one message at opening time. Urgent call-backs still go at once, day or night.
 - A long list (many requests at night, or `/requests`) comes in several messages under Telegram's 4096-character limit; a request is never cut in two, and each message has the buttons for its own requests.
-- Requests, and conversations nobody touched, are deleted after 30 days. Both times can be changed in the config:
+- **The doctor answers from Telegram.** Each question has an *Answer* button. The bot shows whom the doctor is answering, and only the next message goes to that patient, on the website chat or in Telegram, marked as written by the doctor. If the doctor writes nothing for 10 minutes, answer mode ends and a later message goes nowhere. The doctor is told whether the patient got it or will see it at their next visit. The patient's next messages go to the doctor until the doctor ends the conversation or 30 minutes pass without a message; booking buttons keep working. The patient never sees the doctor's Telegram account or phone.
+- Requests, and conversations nobody touched, are deleted after 30 days. These times can be changed in the config:
 
 ```json
-"requests": {"abandoned_after_minutes": 60, "keep_days": 30}
+"requests": {"abandoned_after_minutes": 60, "keep_days": 30, "answer_minutes": 10, "chat_minutes": 30}
 ```
 
 **Patients:** "My appointments" to see and cancel visits, urgent help with a call-back request, and three languages picked automatically from Telegram settings.

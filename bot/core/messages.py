@@ -37,6 +37,7 @@ class Reply:
     buttons: list[list[Button]] = field(default_factory=list)
     ask_phone: bool = False      # show the channel's "share my phone number" control
     file: tuple[str, bytes] | None = None   # (file name, content), e.g. the CSV export
+    sender: str = "bot"          # "doctor" when the doctor wrote it himself (answers from Telegram)
 
 
 @dataclass
