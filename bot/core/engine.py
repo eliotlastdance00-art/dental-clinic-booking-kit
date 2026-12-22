@@ -25,7 +25,7 @@ from ..money import fmt, price_text
 from ..slots import bookable_days, earliest_slot, free_times, opening_window
 from ..storage import FMT, BookingLimit, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
-from .plans import enabled
+from .plans import enabled, web_chat_settings
 
 log = logging.getLogger("dental-bot")
 
@@ -119,8 +119,10 @@ class Engine:
     def back_to_menu(self, lang: str) -> list[list[Button]]:
         return [[Button(self.t(lang, "main_menu"), "menu")]]
 
-    def welcome_text(self, lang: str) -> str:
-        s = self.t(lang, "welcome", doctor=self.doctor_name(lang), title=self.doctor_title(lang))
+    def welcome_text(self, lang: str, channel: str | None = None) -> str:
+        """The greeting above the menu. On the website chat the doctor can write their own (admin panel → Chat)."""
+        own = web_chat_settings(self.c)["greeting"].get(lang, "") if channel == "webchat" else ""
+        s = html.escape(own) if own else self.t(lang, "welcome", doctor=self.doctor_name(lang), title=self.doctor_title(lang))
         if self.c.get("demo"):
             s += "\n\n" + self.t(lang, "demo_note")
         return s
@@ -263,7 +265,7 @@ class Engine:
         if self.db.get_lang(ctx.key) is None:
             self.ask_language(ctx)
         else:
-            ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+            ctx.say(self.welcome_text(ctx.lang, ctx.inc.channel), self.menu_buttons(ctx.lang))
 
     def ask_language(self, ctx: _Ctx) -> None:
         rows = [[Button(self.tr.language_name(code), f"lang:{code}")] for code in self.c["languages"]]
@@ -273,11 +275,11 @@ class Engine:
         if code in self.c["languages"]:
             self.db.set_lang(ctx.key, code)
             ctx.lang = code
-        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+        ctx.say(self.welcome_text(ctx.lang, ctx.inc.channel), self.menu_buttons(ctx.lang))
 
     def menu(self, ctx: _Ctx) -> None:
         ctx.state.clear()
-        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+        ctx.say(self.welcome_text(ctx.lang, ctx.inc.channel), self.menu_buttons(ctx.lang))
 
     # ================= information =================
     def services_info(self, ctx: _Ctx) -> None:
@@ -594,7 +596,7 @@ class Engine:
         ctx.state.clear()
         ctx.turn.close_keyboard = True
         ctx.say(self.t(ctx.lang, "emergency_sent"))
-        ctx.say(self.welcome_text(ctx.lang), self.menu_buttons(ctx.lang))
+        ctx.say(self.welcome_text(ctx.lang, ctx.inc.channel), self.menu_buttons(ctx.lang))
         self.to_owners(ctx, "owner_urgent", name=html.escape(ctx.inc.display_name or "—"), phone=html.escape(phone))
 
     # ================= feedback =================

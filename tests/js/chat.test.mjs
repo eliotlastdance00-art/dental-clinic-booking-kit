@@ -231,6 +231,12 @@ test("on the bot's server every book button opens the chat; the link underneath 
   assert.match(noBot.chat.fallback.href, /^tel:/);
 });
 
+test("the doctor's switch in the admin panel turns the chat off; book buttons go back to links", () => {
+  const clinic = { ...loadClinic(), chat_endpoint: "chat/api", web_chat: { enabled: false } };
+  assert.ok(!chatOn(clinic) && !page(view(clinic)).includes("chat-open"));
+  assert.ok(chatOn({ ...clinic, web_chat: { enabled: true, greeting: { en: "Hi" } } }));
+});
+
 test("the plan can switch the chat off even on the bot's server", () => {
   const clinic = loadClinic();
   clinic.chat_endpoint = "chat/api";

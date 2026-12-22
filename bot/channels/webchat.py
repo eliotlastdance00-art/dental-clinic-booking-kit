@@ -24,6 +24,7 @@ from datetime import timedelta
 
 from ..core.engine import Engine
 from ..core.messages import Incoming, Outbound, Reply, Turn
+from ..core.plans import web_chat_on
 from . import Dispatcher
 
 NAME = "webchat"
@@ -119,7 +120,8 @@ class WebChatChannel:
 
     @property
     def enabled(self) -> bool:
-        return self.engine.has("web_chat")
+        """Read on every request, so a change in the admin panel (engine.reload) is live at once."""
+        return web_chat_on(self.engine.c)
 
     # ---------- visitors ----------
     def visitor(self, token: str | None) -> str:

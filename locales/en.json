@@ -310,7 +310,14 @@
     "err_file_type": "This file type is not allowed.",
     "err_file_size": "The file is too large.",
     "err_config": "The settings were not saved: {msg}",
-    "owner_language": "Language of this panel and of your bot alerts"
+    "owner_language": "Language of this panel and of your bot alerts",
+    "nav_chat": "Website chat",
+    "chat_enabled": "Chat on the website is on",
+    "chat_enabled_hint": "When it is off, the book buttons on the website open Telegram or the phone instead.",
+    "chat_greeting": "Greeting in the chat",
+    "chat_greeting_hint": "Shown above the menu when a patient opens the chat. Leave all empty for the standard greeting; at most 600 characters.",
+    "chat_not_in_plan": "Your plan does not include the website chat. These settings take effect once the plan includes it.",
+    "err_too_long": "Too long"
   },
   "setup": {
     "title": "Connect your Telegram bot",

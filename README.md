@@ -183,7 +183,7 @@ No token to copy into files. Start the server with `python -m bot`: without a bo
 The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
 
 - **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password).
-- **Pages:** profile, contacts, hours, services and prices, specialty and look (colours, languages, panel language), exchange rates, photo and video.
+- **Pages:** profile, contacts, hours, services and prices, specialty and look (colours, languages, panel language), exchange rates, photo and video, website chat.
 - **Saving:** every save is checked with the same rules as the bot. Bad input is shown next to the field and never saved. The last 20 versions are kept and **Undo** brings the previous one back.
 - **Live changes:** the bot and the website use new settings right away, without a restart.
 - **Security:** one-time hashed login tokens, `HttpOnly` + `SameSite=Strict` cookie (`Secure` behind https), CSRF tokens, strict Content-Security-Policy, uploads checked by content (photo ≤ 2 MB, video ≤ 30 MB).
@@ -194,6 +194,47 @@ python -m bot web             # website + admin panel only, prints a login link 
 ```
 
 <p><img src="docs/screenshots/admin-hours-tk.png" alt="Admin panel in Turkmen: opening hours" width="30%"> <img src="docs/screenshots/admin-services.png" alt="Admin panel: services and prices" width="30%"></p>
+
+## Website chat
+
+Patients book in a chat on the doctor's own page, without Telegram (useful where Telegram needs a VPN). It is the same
+booking assistant as the Telegram bot: same steps, texts, rules and reminders.
+
+**What it needs**
+- The page must come from the bot's own server: `WEB_PORT=8080 python -m bot`. That server answers the chat API and
+  builds the page with the chat. Copies on GitHub Pages or any static host have no chat: their book buttons stay
+  Telegram links (or the phone when there is no bot), and so do they in browsers without JavaScript.
+- Plan **Pro** or higher (feature `web_chat`), and the switch in the admin panel (**Website chat**) left on.
+- Behind nginx or Caddy:
+  - `WEB_TRUST_PROXY=1`, so the limits see each visitor's IP;
+  - buffering off for the stream, for example in nginx:
+    ```nginx
+    location /chat/api/stream {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+    ```
+    The server also sends `X-Accel-Buffering: no`. Where the stream still fails, the page falls back to checking
+    for new messages every 15 seconds.
+
+**How it works**
+- `POST /chat/api/send` takes what the patient typed or tapped and returns the assistant's answers.
+- `GET /chat/api/stream` (Server-Sent Events) brings later messages, such as reminders and waiting-list offers.
+  `GET /chat/api/inbox` returns the same messages for polling.
+- Each visitor gets a random token from the server, kept in the browser and sent in the `X-Chat-Token` header.
+  The server stores only its SHA-256.
+- Limits: 30 messages a minute per visitor, 120 per IP, 20 new visitors an hour per IP, 500 characters per message.
+- Doctor commands (`/today`, `/admin`, `/claim` ...) do not work from the website.
+
+**Admin panel → Website chat**: switch the chat on or off and write your own greeting in each language (or leave
+it empty for the standard one). Changes are live after saving, without a restart.
+
+**Patients without Telegram** get their reminders in the chat the next time they open it; the doctor sees their
+phone number in `/today`.
 
 ## Plans
 

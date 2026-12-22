@@ -54,7 +54,7 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
-SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media"]
+SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media", "chat"]
 
 
 def _attr_err(name: str, errors: Errors) -> str:
@@ -234,3 +234,14 @@ def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str)
                       t, multipart=True, submit=t("upload"))
         return f'<div class="card">{preview}{upload}{remove}</div>'
     return block("photo", photo, "image/jpeg,image/png,image/webp") + block("video", video, "video/mp4")
+
+
+def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: bool) -> str:
+    """Website chat: switch and greeting. The plan note explains why the switch may have no effect."""
+    note = "" if in_plan else f'<div class="flash flash--error" role="status">{e(t("chat_not_in_plan"))}</div>'
+    checked = " checked" if get("enabled", "") else ""
+    body = (note +
+            f'<div class="field"><label class="check"><input type="checkbox" name="enabled" value="on"{checked}>{e(t("chat_enabled"))}</label>'
+            f'<span class="hint">{e(t("chat_enabled_hint"))}</span></div>' +
+            tri(t, "greeting", t("chat_greeting"), langs, get, errors, textarea=True, hint=t("chat_greeting_hint")))
+    return form("/admin/chat", csrf, body, t)

@@ -310,7 +310,14 @@
     "err_file_type": "Bu faýl görnüşi bolmaýar.",
     "err_file_size": "Faýl gaty uly.",
     "err_config": "Sazlamalar ýatda saklanmady: {msg}",
-    "owner_language": "Bu paneliň we botdan gelýän habarlaryň dili"
+    "owner_language": "Bu paneliň we botdan gelýän habarlaryň dili",
+    "nav_chat": "Sahypadaky çat",
+    "chat_enabled": "Sahypadaky çat açyk",
+    "chat_enabled_hint": "Öçürilse, sahypadaky ýazylyş düwmeleri Telegram-y ýa-da telefony açýar.",
+    "chat_greeting": "Çatdaky salamlaşma",
+    "chat_greeting_hint": "Hassa çaty açanda menýunyň üstünde görkezilýär. Adaty salamlaşma üçin hemmesini boş goýuň; iň köp 600 nyşan.",
+    "chat_not_in_plan": "Siziň tarifiňizde sahypadaky çat ýok. Sazlamalar tarif ony öz içine alanda işläp başlar.",
+    "err_too_long": "Gaty uzyn"
   },
   "setup": {
     "title": "Telegram botuňyzy birikdiriň",
