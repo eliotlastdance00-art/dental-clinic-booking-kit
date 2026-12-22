@@ -263,3 +263,27 @@ def apply_prices(raw: dict, form: Form) -> tuple[dict, dict]:
     cur["rates"] = rates
     c["currency"] = cur
     return c, errors
+
+
+GREETING_MAX = 600
+
+
+def apply_chat(raw: dict, form: Form) -> tuple[dict, dict]:
+    """Website chat: on/off, and an optional greeting per language (empty = the standard greeting). Line breaks are kept."""
+    c, errors, langs = copy.deepcopy(raw), {}, raw["languages"]
+    greeting = {}
+    for lang in langs:
+        lines = [" ".join(line.split()) for line in str(form.get(f"greeting_{lang}", "") or "").splitlines()]
+        value = "\n".join(lines).strip("\n")
+        while "\n\n\n" in value:
+            value = value.replace("\n\n\n", "\n\n")
+        if len(value) > GREETING_MAX:
+            errors[f"greeting_{lang}"] = "too_long"
+        elif value:
+            greeting[lang] = value
+    if greeting and len(greeting) != len(langs):
+        for lang in langs:
+            if lang not in greeting and f"greeting_{lang}" not in errors:
+                errors[f"greeting_{lang}"] = "required"     # all languages or none, so no patient gets an empty greeting
+    c["web_chat"] = {"enabled": bool(form.get("enabled")), **({"greeting": greeting} if greeting else {})}
+    return c, errors

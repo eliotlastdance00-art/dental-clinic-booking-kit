@@ -179,6 +179,12 @@ def validate(c: dict) -> None:
     if not isinstance(feats, dict) or any(k not in FEATURES or not isinstance(v, bool) for k, v in feats.items()):
         unknown = [k for k in (feats if isinstance(feats, dict) else {}) if k not in FEATURES]
         raise ConfigError(f"features must map known feature names to true/false (unknown: {unknown})")
+    wc = c.get("web_chat", {})
+    if not isinstance(wc, dict) or not isinstance(wc.get("enabled", True), bool):
+        raise ConfigError("web_chat must be an object: {\"enabled\": true/false, \"greeting\": {...}}")
+    greeting = wc.get("greeting", {})
+    if not isinstance(greeting, dict) or any(k not in langs or not isinstance(v, str) or len(v) > 600 for k, v in greeting.items()):
+        raise ConfigError("web_chat.greeting must map the site's languages to texts of at most 600 characters")
     d = c["doctor"]
     if not isinstance(d, dict):
         raise ConfigError("doctor must be an object with name, title, bio ...")

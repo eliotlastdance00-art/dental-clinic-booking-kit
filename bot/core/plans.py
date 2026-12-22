@@ -46,6 +46,18 @@ def resolve_features(plan: str, overrides: dict | None) -> dict[str, bool]:
     return flags
 
 
+def web_chat_settings(clinic: dict) -> dict:
+    """The doctor's own website-chat settings (admin panel → Chat): on/off and an optional greeting per language."""
+    raw = clinic.get("web_chat") if isinstance(clinic.get("web_chat"), dict) else {}
+    greeting = raw.get("greeting") if isinstance(raw.get("greeting"), dict) else {}
+    return {"enabled": raw.get("enabled", True) is not False, "greeting": greeting}
+
+
+def web_chat_on(clinic: dict) -> bool:
+    """The chat answers when the plan includes it and the doctor has not switched it off."""
+    return enabled(clinic, "web_chat") and web_chat_settings(clinic)["enabled"]
+
+
 def enabled(clinic: dict, feature: str) -> bool:
     """True if the doctor's plan (plus overrides) includes the feature. Configs without a plan get Standard."""
     flags = clinic.get("features")

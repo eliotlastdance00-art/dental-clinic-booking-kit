@@ -16,6 +16,7 @@ from ..admin import forms as F
 from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve
+from ..core.plans import enabled, web_chat_settings
 from . import views
 from .uploads import VIDEO_MAX, check
 
@@ -162,6 +163,11 @@ class AdminApp:
                 d.update({f"{day}_open": h[0] if h else "", f"{day}_close": h[1] if h else "", f"{day}_closed": "" if h else "on"})
             br = (c.get("breaks") or [[]])[0] if c.get("breaks") else []
             d.update(break_start=br[0] if br else "", break_end=br[1] if br else "")
+        elif name == "chat":
+            wc = web_chat_settings(c)
+            d["enabled"] = "on" if wc["enabled"] else ""
+            for lang in langs:
+                d[f"greeting_{lang}"] = wc["greeting"].get(lang, "")
         elif name == "prices":
             for code in c["currency"].get("display", []):
                 if code != c["currency"]["base"]:
@@ -190,6 +196,8 @@ class AdminApp:
         elif name == "prices":
             codes = [x for x in c["currency"].get("display", []) if x != c["currency"]["base"]]
             body = views.prices(t, base=c["currency"]["base"], codes=codes, get=get, errors=errors, csrf=csrf)
+        elif name == "chat":
+            body = views.chat(t, langs, get, errors, csrf, in_plan=enabled(c, "web_chat"))
         elif name == "media":
             doc = raw.get("doctor", {})
             body = views.media(t, photo=doc.get("photo") or None, video=doc.get("video") or None, errors=errors, csrf=csrf)
@@ -212,6 +220,8 @@ class AdminApp:
             new, errors = F.apply_appearance(raw, data, sorted(self.locales))
         elif name == "prices":
             new, errors = F.apply_prices(raw, data)
+        elif name == "chat":
+            new, errors = F.apply_chat(raw, data)
         else:
             raise web.HTTPNotFound()
         if errors:

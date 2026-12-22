@@ -16,7 +16,7 @@ export function initialState(clinic) {
 
 /** The website chat runs only on the bot's own server (it writes `chat_endpoint`) and when the plan includes it.
  * On GitHub Pages or any static host there is no endpoint, so booking stays a Telegram link or a phone call. */
-export const chatOn = (clinic) => has(clinic, "web_chat") && !!clinic.chat_endpoint;
+export const chatOn = (clinic) => has(clinic, "web_chat") && !!clinic.chat_endpoint && (clinic.web_chat || {}).enabled !== false;
 
 function booking(clinic, t) {
   const tel = "tel:" + String(clinic.phone || "").replace(/[^\d+]/g, "");
