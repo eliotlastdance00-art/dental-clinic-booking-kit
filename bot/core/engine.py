@@ -22,16 +22,19 @@ from .. import stats as stats_mod
 from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
-from ..slots import bookable_days, earliest_slot, free_times
+from ..slots import bookable_days, earliest_slot, free_times, opening_window
 from ..storage import FMT, BookingLimit, Storage
-
-# Booking limits (config "booking" can change them). A family can book several visits; one patient cannot fill the
-# calendar. Per address: many patients can share one IP (office, mobile network), so that limit is generous.
-LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_address_day": 20}
 from .messages import Button, Incoming, Outbound, Reply, Turn
 from .plans import enabled
 
 log = logging.getLogger("dental-bot")
+
+# Booking limits (config "booking" can change them). A family can book several visits; one patient cannot fill the
+# calendar. Per address: many patients can share one IP (office, mobile network), so that limit is generous.
+LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_address_day": 20}
+
+BOOKING_STEPS = ("day", "time", "name", "phone", "confirm")   # a session in one of these with a service = a booking under way
+REQUEST_DEFAULTS = {"abandoned_after_minutes": 60, "keep_days": 30}
 
 
 @dataclass
@@ -47,6 +50,11 @@ class _Ctx:
 
     def say(self, body: str, buttons=None, **kw) -> None:
         self.turn.replies.append(Reply(body, buttons or [], **kw))
+
+
+def _hm(hm: str, on: datetime) -> datetime:
+    h, m = map(int, hm.split(":"))
+    return on.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
 def _rows(buttons: list[Button], per_row: int) -> list[list[Button]]:
@@ -165,6 +173,8 @@ class Engine:
             elif inc.text is not None:
                 self._on_text(ctx, inc.text.strip())
         finally:
+            if ctx.state:
+                ctx.state.update(_ch=inc.channel, _chat=inc.chat, _lang=ctx.lang)
             self.db.save_session(inc.user_key, ctx.state, self.now())
         return ctx.turn
 
@@ -177,8 +187,10 @@ class Engine:
         step = ctx.state.get("step")
         if step == "name":
             self.got_name(ctx, s)
-        elif step in ("phone", "callme_phone"):
+        elif step in ("phone", "callme_phone", "q_phone"):
             self._on_phone(ctx, s)
+        elif s:
+            self.free_text(ctx, s)
         else:
             ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
 
@@ -188,6 +200,8 @@ class Engine:
             self.got_phone(ctx, raw)
         elif step == "callme_phone":
             self.callme_phone(ctx, raw)
+        elif step == "q_phone":
+            self.question_phone(ctx, raw)
         else:
             ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
 
@@ -197,7 +211,8 @@ class Engine:
                       "/unblock": lambda: self.block_cmd(ctx, arg, unblock=True),
                       "/blocks": lambda: self.blocks_cmd(ctx), "/stats": lambda: self.stats_cmd(ctx, arg),
                       "/export": lambda: self.export_cmd(ctx), "/admin": lambda: self.admin_cmd(ctx),
-                      "/drop": lambda: self.owner_cancel_ask(ctx, arg.lstrip("#"))}
+                      "/drop": lambda: self.owner_cancel_ask(ctx, arg.lstrip("#")),
+                      "/requests": lambda: self.requests_cmd(ctx)}
         plan_gated = {"/stats": "stats", "/export": "export"}
         if cmd in owner_cmds:
             if not self.is_owner(ctx.inc):
@@ -228,11 +243,12 @@ class Engine:
         simple = {"menu": self.menu, "lang": self.ask_language, "services": self.services_info, "hours": self.hours_info,
                   "my": self.my_appointments, "emergency": self.emergency, "book": self.book_start, "symlist": self.symptom_list,
                   "other": self.pick_other_day, "back": self.back, "wl": self.join_waitlist, "confirm": self.confirm,
-                  "abort": self.abort, "callme": self.callme_start}
+                  "abort": self.abort, "callme": self.callme_start, "askq": self.ask_question}
         with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
                     "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
                     "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
-                    "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep}
+                    "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep,
+                    "rq": self.request_done}
         if rest and head in with_arg:
             with_arg[head](ctx, rest)
         elif not rest and head in simple:
@@ -539,6 +555,7 @@ class Engine:
                        date=self.tr.date(lang, start.date()), time=st["time"]), self.back_to_menu(lang))
         self.to_owners(ctx, "owner_new", [[Button(self.t(self.owner_lang, "owner_cancel_button"), f"ocx:{appt_id}")]],
                        **self.appt_fields(self.owner_lang, self.db.get(appt_id)))
+        self.db.close_unfinished(ctx.key, self.now())     # an earlier "unfinished booking" note is answered by this
         ctx.state.clear()
 
     def abort(self, ctx: _Ctx) -> None:
@@ -724,6 +741,137 @@ class Engine:
                 file=(f"appointments-{self.now():%Y%m%d}.csv", stats_mod.to_csv(rows)))
 
     # ================= background jobs =================
+    # ================= nothing gets lost: questions and unfinished bookings reach the doctor =================
+    def req_setting(self, key: str) -> int:
+        return (self.c.get("requests") or {}).get(key, REQUEST_DEFAULTS[key])
+
+    def is_open(self, at: datetime) -> bool:
+        if self.db.is_blocked(at.date()):
+            return False
+        window = opening_window(self.c, at.date())
+        if not window or not (window[0] <= at < window[1]):
+            return False
+        return not any(_hm(b[0], at) <= at < _hm(b[1], at) for b in self.c.get("breaks", []))
+
+    def next_opening(self, at: datetime) -> datetime | None:
+        """The next time the clinic opens (today's opening if it is still ahead), within two weeks."""
+        for i in range(15):
+            day = at.date() + timedelta(days=i)
+            window = None if self.db.is_blocked(day) else opening_window(self.c, day)
+            if window and window[0] > at:
+                return window[0]
+            if window and window[0] <= at < window[1]:
+                for b in self.c.get("breaks", []):
+                    if _hm(b[0], at) <= at < _hm(b[1], at):
+                        return _hm(b[1], at)
+        return None
+
+    def answer_eta(self, lang: str) -> str:
+        now = self.now()
+        if self.is_open(now):
+            return self.t(lang, "q_eta_open")
+        nxt = self.next_opening(now)
+        if not nxt:
+            return self.t(lang, "q_eta_unknown")
+        return self.t(lang, "q_eta_later", date=self.tr.date(lang, nxt.date()), time=nxt.strftime("%H:%M"))
+
+    def free_text(self, ctx: _Ctx, s: str) -> None:
+        """Text outside a booking step: show the menu as before, and offer to send it to the doctor."""
+        if self.is_owner(ctx.inc):
+            ctx.say(self.t(ctx.lang, "help"), self.menu_buttons(ctx.lang))
+            return
+        ctx.state["q"] = " ".join(s.split())[:500]
+        rows = [[Button(self.t(ctx.lang, "ask_doctor_btn"), "askq")]] + self.menu_buttons(ctx.lang)
+        ctx.say(self.t(ctx.lang, "help"), rows)
+
+    def ask_question(self, ctx: _Ctx) -> None:
+        if not ctx.state.get("q"):
+            self.menu(ctx)
+            return
+        ctx.state["step"] = "q_phone"
+        ctx.say(self.t(ctx.lang, "q_phone"), [[Button(self.t(ctx.lang, "cancel"), "abort")]], ask_phone=True)
+
+    def question_phone(self, ctx: _Ctx, raw: str) -> None:
+        phone = self.clean_phone(raw or "")
+        if not phone:
+            ctx.say(self.t(ctx.lang, "invalid_phone"), ask_phone=True)
+            return
+        question = ctx.state.get("q", "")
+        ctx.state.clear()
+        ctx.turn.close_keyboard = True
+        req = self.db.add_request(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=ctx.lang, kind="question",
+                                  text=question, phone=phone, now=self.now())
+        ctx.say(self.t(ctx.lang, "q_sent", eta=self.answer_eta(ctx.lang)), self.back_to_menu(ctx.lang))
+        ctx.turn.pushes.extend(self.notify_request(req))
+
+    def request_text(self, row) -> str:
+        lang = self.owner_lang
+        via = self.t(lang, "via_webchat") if row["channel"] == "webchat" else row["channel"].capitalize()
+        created = datetime.strptime(row["created_at"], FMT)
+        when = f"{self.tr.date(lang, created.date())} {created.strftime('%H:%M')}"
+        phone = html.escape(row["phone"] or "—")
+        if row["kind"] == "question":
+            return self.t(lang, "owner_req_question", id=row["id"], text=html.escape(row["text"] or ""), phone=phone, via=via, time=when)
+        step = self.t(lang, f"step_{row['step']}") if row["step"] in BOOKING_STEPS else self.t(lang, "step_day")
+        return self.t(lang, "owner_req_unfinished", id=row["id"], service=self.svc_name(row["service_id"] or "", lang), step=step,
+                      phone=phone, via=via, time=when)
+
+    def notify_request(self, req_id: int) -> list[Outbound]:
+        """A new request goes to the doctor at once while the clinic is open; otherwise it waits for the
+        collected message at opening time (tick)."""
+        if not self.owners or not self.is_open(self.now()):
+            return []
+        row = self.db.get_request(req_id)
+        self.db.mark_requests_notified([req_id])
+        done = [[Button(self.t(self.owner_lang, "owner_req_done_btn"), f"rq:{req_id}")]]
+        return [Outbound(ch, chat, Reply(self.request_text(row), done)) for ch, chat in self.owners]
+
+    def request_done(self, ctx: _Ctx, req_id: str) -> None:
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        row = self.db.request_done(int(req_id), self.now()) if req_id.isdigit() else None
+        lang = self.owner_lang
+        if not row:
+            ctx.say(self.t(lang, "owner_req_already"))
+            return
+        ctx.say(self.request_text(row) + "\n\n" + self.t(lang, "owner_req_marked"))
+
+    def requests_cmd(self, ctx: _Ctx) -> None:
+        lang = self.owner_lang
+        rows = self.db.open_requests()
+        if not rows:
+            ctx.say(self.t(lang, "owner_req_none"))
+            return
+        ctx.say(self.t(lang, "owner_req_list", n=len(rows)) + "\n\n" + "\n\n".join(self.request_text(r) for r in rows),
+                _rows([Button(self.t(lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in rows], 3))
+
+    def check_requests(self, now: datetime) -> list[Outbound]:
+        """tick(): remind patients who stopped in the middle of a booking (once), note it for the doctor, send the
+        doctor what waited for opening time in one message, and forget old requests."""
+        out: list[Outbound] = []
+        before = now - timedelta(minutes=self.req_setting("abandoned_after_minutes"))
+        for user_key, st in self.db.stale_sessions(before):
+            if st.get("nudged") or st.get("step") not in BOOKING_STEPS or st.get("service") not in self.services or "_ch" not in st:
+                continue
+            lang, sid = st.get("_lang", self.c["default_language"]), st["service"]
+            out.append(Outbound(st["_ch"], st["_chat"], Reply(self.t(lang, "unfinished_reminder", service=self.svc_name(sid, lang)),
+                                                             [[Button(self.t(lang, "unfinished_continue"), f"book_svc:{sid}")]])))
+            req = self.db.add_request(user_key=user_key, channel=st["_ch"], chat_key=st["_chat"], lang=lang, kind="unfinished",
+                                      service_id=sid, step=st.get("step"), phone=st.get("phone"), now=now)
+            self.db.save_session(user_key, {**st, "nudged": True}, now)       # never a second reminder for this booking
+            out.extend(self.notify_request(req))
+        if self.owners and self.is_open(now):
+            waiting = self.db.unnotified_requests()
+            if waiting:
+                lang = self.owner_lang
+                body = self.t(lang, "owner_req_digest", n=len(waiting)) + "\n\n" + "\n\n".join(self.request_text(r) for r in waiting)
+                buttons = _rows([Button(self.t(lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in waiting], 3)
+                out.extend(Outbound(ch, chat, Reply(body, buttons)) for ch, chat in self.owners)
+                self.db.mark_requests_notified([r["id"] for r in waiting])
+        self.db.prune_requests(now - timedelta(days=self.req_setting("keep_days")))
+        return out
+
     def tick(self) -> list[Outbound]:
         """Every minute: reminders (with attendance buttons), feedback requests, recall messages."""
         now, out = self.now(), []
@@ -756,6 +904,7 @@ class Engine:
                 self.t(lang, "recall", months=recall[row["service_id"]], service=self.svc_name(row["service_id"], lang)),
                 [[Button(self.t(lang, "recall_btn"), f"book_svc:{row['service_id']}")]])))
             self.db.mark_recall_sent(row["id"])
+        out.extend(self.check_requests(now))
         return out
 
     def morning_summary(self) -> list[Outbound]:
