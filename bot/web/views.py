@@ -397,7 +397,7 @@ def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str, tabs: str
     return form("/admin/contacts", csrf, body, t, tabs=tabs)
 
 
-HM_ATTRS = ' inputmode="numeric" pattern="([01]?[0-9]|2[0-3])[:.]?[0-5][0-9]" maxlength="5" placeholder="09:00" autocomplete="off"'
+HM_ATTRS = ' inputmode="numeric" pattern="([01]?[0-9]|2[0-3])[:.]?[0-5][0-9]" maxlength="5" placeholder="hh:mm" autocomplete="off"'
 
 
 def hm_input(name: str, value: str, label: str, errors: Errors, err_key: str | None = None) -> str:

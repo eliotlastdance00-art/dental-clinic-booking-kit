@@ -443,7 +443,7 @@
     "bk_undo_gone": "Only the newest change of a booking can be undone, and only once.",
     "bk_undo_taken": "The cancellation can't be undone: the time has passed or someone else has booked it.",
     "bk_undo": "Undo",
-    "hours_label": "Open",
+    "hours_label": "Hours",
     "break_label": "Break",
     "break_same": "The same break every day",
     "break_same_hint": "Leave both empty for no break. Untick to set a different break (or none) for each day.",
