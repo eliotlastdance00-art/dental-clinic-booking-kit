@@ -1,10 +1,13 @@
 name: Admin screenshots
 # Screenshots of the admin panel for review (1280 px and 390 px, every panel language). They are uploaded as the
-# "admin-screenshots" artifact of the run; nothing is committed.
+# "admin-screenshots" artifact of the run. For a pull request they are also pushed to a separate branch,
+# screenshots/pr-<number> (never merged), so the pull request can show them.
 on:
   workflow_dispatch:
   pull_request:
     paths: ["bot/web/**", "bot/admin/**", "locales/**", "scripts/admin_*", ".github/workflows/admin-screenshots.yml"]
+permissions:
+  contents: write
 jobs:
   screenshots:
     runs-on: ubuntu-latest
@@ -29,3 +32,16 @@ jobs:
           name: admin-screenshots
           path: admin-screenshots/
           retention-days: 30
+      - name: Push the pictures to screenshots/pr-<number>
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH: screenshots/pr-${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cd admin-screenshots
+          git init -q -b "$BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Admin screenshots for $SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$BRANCH"
