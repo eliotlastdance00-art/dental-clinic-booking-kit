@@ -13,6 +13,17 @@ from pathlib import Path
 FMT = "%Y-%m-%dT%H:%M"
 DOCTOR = "doctor"
 
+
+class BookingLimit(Exception):
+    """book() refused: the patient (or this phone number, or this network origin today) has too many bookings."""
+
+
+def phone_key(phone: str) -> str:
+    """One form per phone number for the limits: digits only, without an international "00" prefix.
+    "+993 61 234567", "99361234567" and "0099361234567" are the same number."""
+    digits = "".join(ch for ch in str(phone) if ch.isdigit())
+    return digits[2:] if digits.startswith("00") else digits
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user_id INTEGER PRIMARY KEY,
@@ -63,6 +74,10 @@ CREATE TABLE IF NOT EXISTS web_tokens (
     token_hash TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS outbox (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     channel    TEXT NOT NULL,
@@ -94,7 +109,8 @@ class Storage:
         have = {r["name"] for r in self.db.execute("PRAGMA table_info(appointments)")}
         for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0"),
-                         ("user_key", "TEXT"), ("channel", "TEXT"), ("chat_key", "TEXT")]:
+                         ("user_key", "TEXT"), ("channel", "TEXT"), ("chat_key", "TEXT"),
+                         ("phone_key", "TEXT"), ("origin", "TEXT")]:
             if col not in have:
                 self.db.execute(f"ALTER TABLE appointments ADD COLUMN {col} {ddl}")
         have_wl = {r["name"] for r in self.db.execute("PRAGMA table_info(waitlist)")}
@@ -107,6 +123,10 @@ class Storage:
                             f"chat_key = CAST(chat_id AS TEXT) WHERE user_key IS NULL")
         self.db.execute("INSERT OR IGNORE INTO contacts (user_key, lang) SELECT 'telegram:' || user_id, lang FROM users")
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_appt_user_key ON appointments (user_key, start)")
+        rows = self.db.execute("SELECT id, phone FROM appointments WHERE phone_key IS NULL").fetchall()
+        for r in rows:
+            self.db.execute("UPDATE appointments SET phone_key = ? WHERE id = ?", (phone_key(r["phone"]), r["id"]))
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_appt_phone_key ON appointments (phone_key, start)")
 
     # ---- language ----
     def get_lang(self, user_key: str) -> str | None:
@@ -139,9 +159,15 @@ class Storage:
         return [(_dt(r["start"]), _dt(r["end"])) for r in rows]
 
     def book(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str,
-             start: datetime, end: datetime, name: str, phone: str, now: datetime) -> int | None:
-        """Insert an appointment unless it overlaps another booked one. Atomic."""
+             start: datetime, end: datetime, name: str, phone: str, now: datetime,
+             limits: dict | None = None, origin: str | None = None) -> int | None:
+        """Insert an appointment unless it overlaps another booked one. Atomic: the overlap and the limits are checked
+        in the same transaction as the insert, so two quick requests cannot both pass.
+
+        limits: {"patient": n, "phone": n, "origin_day": n}. Open bookings (future, not cancelled) per patient and per
+        phone number; bookings made today from one network origin (website visitors' IP, hashed). Raises BookingLimit."""
         s, e = start.strftime(FMT), end.strftime(FMT)
+        pkey = phone_key(phone)
         cur = self.db.cursor()
         cur.execute("BEGIN IMMEDIATE")
         try:
@@ -150,15 +176,53 @@ class Storage:
             if clash:
                 cur.execute("ROLLBACK")
                 return None
+            if limits and self._over_limit(cur, limits, user_key, pkey, origin, now):
+                cur.execute("ROLLBACK")
+                raise BookingLimit()
             cur.execute("INSERT INTO appointments (user_id, chat_id, user_key, channel, chat_key, lang, service_id, doctor_id, "
-                        "start, end, name, phone, created_at) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT)))
+                        "start, end, name, phone, created_at, phone_key, origin) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT), pkey, origin))
             new_id = cur.lastrowid
             cur.execute("COMMIT")
             return new_id
+        except BookingLimit:
+            raise
         except Exception:
             cur.execute("ROLLBACK")
             raise
+
+    @staticmethod
+    def _over_limit(cur, limits: dict, user_key: str, pkey: str, origin: str | None, now: datetime) -> bool:
+        n = now.strftime(FMT)
+        open_q = "SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start > ? AND {} = ?"
+        if limits.get("patient") and cur.execute(open_q.format("user_key"), (n, user_key)).fetchone()[0] >= limits["patient"]:
+            return True
+        if limits.get("phone") and pkey and cur.execute(open_q.format("phone_key"), (n, pkey)).fetchone()[0] >= limits["phone"]:
+            return True
+        if limits.get("origin_day") and origin:
+            day = now.strftime("%Y-%m-%d")
+            made = cur.execute("SELECT COUNT(*) FROM appointments WHERE origin = ? AND substr(created_at, 1, 10) = ?",
+                               (origin, day)).fetchone()[0]
+            if made >= limits["origin_day"]:
+                return True
+        return False
+
+    def cancel_by_owner(self, appt_id: int, now: datetime) -> sqlite3.Row | None:
+        """The doctor cancels any future booking (e.g. a false one). Returns the row, or None."""
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND status = 'booked' AND start > ?",
+                              (appt_id, now.strftime(FMT))).fetchone()
+        if row:
+            self.db.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ?", (appt_id,))
+        return row
+
+    def secret(self, name: str) -> str:
+        """A random key kept in this database, created on first use (e.g. to hash visitors' IP addresses)."""
+        import secrets
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (f"secret:{name}",)).fetchone()
+        if row:
+            return row["value"]
+        self.db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)", (f"secret:{name}", secrets.token_hex(32)))
+        return self.db.execute("SELECT value FROM meta WHERE key = ?", (f"secret:{name}",)).fetchone()["value"]
 
     def upcoming_for_user(self, user_key: str, now: datetime) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? "

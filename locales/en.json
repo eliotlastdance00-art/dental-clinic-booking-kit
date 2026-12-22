@@ -129,7 +129,7 @@
     "owner_urgent": "🚨 <b>URGENT: call-back request</b>\nPatient: {name}\nPhone: {phone}",
     "owner_day_header": "<b>Appointments for {date}</b>",
     "owner_day_none": "No appointments for {date}.",
-    "owner_day_item": "• {time} {status} {service}, {name} ({phone})",
+    "owner_day_item": "• #{id} {time} {status} {service}, {name} ({phone})",
     "not_owner": "This command is only for the doctor.",
     "earliest_btn": "⚡ Earliest: {date} {time}",
     "not_sure": "🤔 Not sure what you need?",
@@ -173,7 +173,16 @@
     "admin_open": "Open admin panel",
     "admin_off": "The admin panel is not set up on this server (ADMIN_BASE_URL is empty).",
     "claim_done": "✅ You are now the owner of this bot. New bookings and alerts will come here. Send /admin to open your panel.",
-    "claim_failed": "This code is not valid (wrong, expired, or the bot already has an owner)."
+    "claim_failed": "This code is not valid (wrong, expired, or the bot already has an owner).",
+    "limit_reached": "You already have the most bookings we can hold for one patient. To book another visit, please call the clinic: {phone}.\nYou can see or cancel your visits under “My appointments”.",
+    "owner_cancel_button": "❌ Cancel this booking",
+    "owner_cancel_ask": "Cancel this booking?\n{service}, {date} {time}\nPatient: {name}, {phone}\nThe patient will get a message.",
+    "owner_cancel_yes": "Yes, cancel",
+    "owner_keep": "Keep it",
+    "owner_cancel_done": "Cancelled: {service}, {date} {time}, {name}. The time is free again.",
+    "owner_cancel_gone": "This booking is already cancelled or in the past.",
+    "drop_usage": "Usage: /drop 12 cancels booking #12 (the number is in /today and /tomorrow).",
+    "appt_cancelled_by_doctor": "The clinic cancelled your appointment on {date} at {time}. If this is a mistake, please call {phone}."
   },
   "admin": {
     "title": "Admin panel",

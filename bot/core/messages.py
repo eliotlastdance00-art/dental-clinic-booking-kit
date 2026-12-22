@@ -17,6 +17,7 @@ class Incoming:
     phone: str | None = None     # phone number shared with the channel's "share contact" feature
     lang_hint: str | None = None  # language reported by the channel (e.g. Telegram language_code)
     display_name: str = ""       # name shown by the channel, used for urgent call-backs
+    origin: str | None = None    # keyed hash of the network address (website chat), for the bookings-per-day limit
 
     @property
     def user_key(self) -> str:

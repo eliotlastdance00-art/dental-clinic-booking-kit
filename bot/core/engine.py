@@ -23,7 +23,11 @@ from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
 from ..slots import bookable_days, earliest_slot, free_times
-from ..storage import FMT, Storage
+from ..storage import FMT, BookingLimit, Storage
+
+# Booking limits (config "booking" can change them). A family can book several visits; one patient cannot fill the
+# calendar. Per address: many patients can share one IP (office, mobile network), so that limit is generous.
+LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_address_day": 20}
 from .messages import Button, Incoming, Outbound, Reply, Turn
 from .plans import enabled
 
@@ -129,8 +133,22 @@ class Engine:
     def free_list(self, service_id: str, day: date) -> list[datetime]:
         return free_times(self.c, day, service_id, self.db.busy, self.db.is_blocked, self.now())
 
-    def to_owners(self, ctx: _Ctx | None, key: str, **kw) -> list[Outbound]:
-        out = [Outbound(ch, chat, Reply(self.t(self.owner_lang, key, **kw))) for ch, chat in self.owners]
+    def limits(self) -> dict:
+        b = self.c["booking"]
+        get = lambda k: b.get(k, LIMIT_DEFAULTS[k])  # noqa: E731
+        return {"patient": get("max_open_per_patient"), "phone": get("max_open_per_phone"), "origin_day": get("max_per_address_day")}
+
+    def over_patient_limit(self, ctx: _Ctx) -> bool:
+        return len(self.db.upcoming_for_user(ctx.key, self.now())) >= self.limits()["patient"]
+
+    def say_limit(self, ctx: _Ctx) -> None:
+        """Friendly refusal. Says nothing about other bookings with the same phone number."""
+        ctx.state.clear()
+        ctx.say(self.t(ctx.lang, "limit_reached", phone=html.escape(self.c.get("phone", ""))),
+                [[Button(self.t(ctx.lang, "menu_my"), "my")], [Button(self.t(ctx.lang, "main_menu"), "menu")]])
+
+    def to_owners(self, ctx: _Ctx | None, key: str, buttons: list[list[Button]] | None = None, **kw) -> list[Outbound]:
+        out = [Outbound(ch, chat, Reply(self.t(self.owner_lang, key, **kw), buttons or [])) for ch, chat in self.owners]
         if ctx is not None:
             ctx.turn.pushes.extend(out)
         return out
@@ -178,7 +196,8 @@ class Engine:
                       "/block": lambda: self.block_cmd(ctx, arg, unblock=False),
                       "/unblock": lambda: self.block_cmd(ctx, arg, unblock=True),
                       "/blocks": lambda: self.blocks_cmd(ctx), "/stats": lambda: self.stats_cmd(ctx, arg),
-                      "/export": lambda: self.export_cmd(ctx), "/admin": lambda: self.admin_cmd(ctx)}
+                      "/export": lambda: self.export_cmd(ctx), "/admin": lambda: self.admin_cmd(ctx),
+                      "/drop": lambda: self.owner_cancel_ask(ctx, arg.lstrip("#"))}
         plan_gated = {"/stats": "stats", "/export": "export"}
         if cmd in owner_cmds:
             if not self.is_owner(ctx.inc):
@@ -212,7 +231,8 @@ class Engine:
                   "abort": self.abort, "callme": self.callme_start}
         with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
                     "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
-                    "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book}
+                    "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
+                    "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep}
         if rest and head in with_arg:
             with_arg[head](ctx, rest)
         elif not rest and head in simple:
@@ -335,6 +355,9 @@ class Engine:
         ctx.state.clear()
         if self.db.get_lang(ctx.key) is None:
             self.db.set_lang(ctx.key, ctx.lang)
+        if self.over_patient_limit(ctx):          # say it before the patient picks a time (checked again when saving)
+            self.say_limit(ctx)
+            return
         if preset in self.services:
             self.choose_service(ctx, preset)
             return
@@ -501,15 +524,21 @@ class Engine:
         start, ok = self.resolve_slot(st)   # re-check: the time may have passed or been taken
         appt_id = None
         if ok:
-            appt_id = self.db.book(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=lang,
-                                   service_id=svc["id"], start=start, end=start + timedelta(minutes=svc["duration"]),
-                                   name=st["name"], phone=st["phone"], now=self.now())
+            try:
+                appt_id = self.db.book(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=lang,
+                                       service_id=svc["id"], start=start, end=start + timedelta(minutes=svc["duration"]),
+                                       name=st["name"], phone=st["phone"], now=self.now(),
+                                       limits=self.limits(), origin=ctx.inc.origin)
+            except BookingLimit:
+                self.say_limit(ctx)
+                return
         if appt_id is None:
             self.ask_time(ctx, start.date(), note=self.t(lang, "slot_taken"))
             return
         ctx.say(self.t(lang, "booked", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
                        date=self.tr.date(lang, start.date()), time=st["time"]), self.back_to_menu(lang))
-        self.to_owners(ctx, "owner_new", **self.appt_fields(self.owner_lang, self.db.get(appt_id)))
+        self.to_owners(ctx, "owner_new", [[Button(self.t(self.owner_lang, "owner_cancel_button"), f"ocx:{appt_id}")]],
+                       **self.appt_fields(self.owner_lang, self.db.get(appt_id)))
         ctx.state.clear()
 
     def abort(self, ctx: _Ctx) -> None:
@@ -581,10 +610,52 @@ class Engine:
         if not rows:
             return self.t(lang, "owner_day_none", date=d)
         return "\n".join([self.t(lang, "owner_day_header", date=d)] +
-                         [self.t(lang, "owner_day_item", status="✅" if r["confirmed"] else "❔", **self.appt_fields(lang, r)) for r in rows])
+                         [self.t(lang, "owner_day_item", status="✅" if r["confirmed"] else "❔", id=r["id"], **self.appt_fields(lang, r))
+                          for r in rows])
 
     def day_report(self, ctx: _Ctx, offset: int) -> None:
         ctx.say(self.day_text(self.now().date() + timedelta(days=offset)))
+
+    # ---- the doctor cancels a booking (false bookings): button under each new-booking alert, or /drop <id> ----
+    def owner_cancel_ask(self, ctx: _Ctx, appt_id: str) -> None:
+        lang = self.owner_lang
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        row = self.db.get(int(appt_id)) if appt_id.isdigit() else None
+        if not row or row["status"] != "booked" or datetime.strptime(row["start"], FMT) <= self.now():
+            ctx.say(self.t(lang, "owner_cancel_gone") if appt_id.isdigit() else self.t(lang, "drop_usage"))
+            return
+        ctx.say(self.t(lang, "owner_cancel_ask", **self.appt_fields(lang, row)),
+                [[Button(self.t(lang, "owner_cancel_yes"), f"ocxy:{row['id']}"), Button(self.t(lang, "owner_keep"), f"okeep:{row['id']}")]])
+
+    def owner_keep(self, ctx: _Ctx, appt_id: str) -> None:
+        """"Keep it": show the booking again as it was (on Telegram this edits the same message back)."""
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        row = self.db.get(int(appt_id)) if appt_id.isdigit() else None
+        if not row:
+            ctx.say(self.t(self.owner_lang, "owner_cancel_gone"))
+            return
+        lang = self.owner_lang
+        ctx.say(self.t(lang, "owner_new", **self.appt_fields(lang, row)), [[Button(self.t(lang, "owner_cancel_button"), f"ocx:{row['id']}")]])
+
+    def owner_cancel(self, ctx: _Ctx, appt_id: str) -> None:
+        lang = self.owner_lang
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        row = self.db.cancel_by_owner(int(appt_id), self.now()) if appt_id.isdigit() else None
+        if not row:
+            ctx.say(self.t(lang, "owner_cancel_gone"))
+            return
+        ctx.say(self.t(lang, "owner_cancel_done", **self.appt_fields(lang, row)))
+        plang = row["lang"]
+        f = self.appt_fields(plang, row)
+        ctx.turn.pushes.append(Outbound(row["channel"], row["chat_key"], Reply(
+            self.t(plang, "appt_cancelled_by_doctor", date=f["date"], time=f["time"], phone=html.escape(self.c.get("phone", ""))))))
+        ctx.turn.pushes.extend(self.offer_freed_slot(row))
 
     def block_cmd(self, ctx: _Ctx, arg: str, unblock: bool) -> None:
         """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""

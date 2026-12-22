@@ -129,7 +129,7 @@
     "owner_urgent": "🚨 <b>GYSSAGLY: jaň etmegi haýyş edýär</b>\nHassa: {name}\nTelefon: {phone}",
     "owner_day_header": "<b>{date} ýazylyşlar</b>",
     "owner_day_none": "{date} üçin ýazylyş ýok.",
-    "owner_day_item": "• {time} {status} {service}, {name} ({phone})",
+    "owner_day_item": "• #{id} {time} {status} {service}, {name} ({phone})",
     "not_owner": "Bu buýruk diňe lukman üçin.",
     "earliest_btn": "⚡ Iň ýakyn: {date} {time}",
     "not_sure": "🤔 Näme saýlajagyňyzy bilmeýärsiňizmi?",
@@ -173,7 +173,16 @@
     "admin_open": "Paneli açmak",
     "admin_off": "Bu serwerde dolandyryş paneli sazlanmadyk (ADMIN_BASE_URL boş).",
     "claim_done": "✅ Indi siz bu botuň eýesi. Täze ýazylyşlar we habarlar şu ýere geler. Paneli açmak üçin /admin ýazyň.",
-    "claim_failed": "Bu kod dogry däl (ýalňyş, möhleti geçen ýa-da botuň eýesi eýýäm bar)."
+    "claim_failed": "Bu kod dogry däl (ýalňyş, möhleti geçen ýa-da botuň eýesi eýýäm bar).",
+    "limit_reached": "Bir hassa üçin mümkin bolan iň köp ýazgy eýýäm bar. Ýene ýazylmak üçin klinika jaň ediň: {phone}.\nÝazgylaryňyzy «Meniň ýazylyşlarym» bölüminde görüp ýa-da ýatyryp bilersiňiz.",
+    "owner_cancel_button": "❌ Ýazgyny ýatyrmak",
+    "owner_cancel_ask": "Bu ýazgy ýatyrylsynmy?\n{service}, {date} {time}\nHassa: {name}, {phone}\nHassa habar alar.",
+    "owner_cancel_yes": "Hawa, ýatyr",
+    "owner_keep": "Galdyr",
+    "owner_cancel_done": "Ýatyryldy: {service}, {date} {time}, {name}. Wagt ýene boş.",
+    "owner_cancel_gone": "Bu ýazgy eýýäm ýatyryldy ýa-da geçdi.",
+    "drop_usage": "Ulanylyşy: /drop 12 12-nji ýazgyny ýatyrýar (belgisi /today we /tomorrow-da bar).",
+    "appt_cancelled_by_doctor": "Klinika siziň {date} {time} ýazgyňyzy ýatyrdy. Ýalňyşlyk bolsa, jaň ediň: {phone}."
   },
   "admin": {
     "title": "Dolandyryş paneli",
