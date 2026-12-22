@@ -157,7 +157,8 @@ export function createChat({ view, lang }) {
     if (!text || busy) return;
     if (text.length > MAX_TEXT) { note(v.texts.tooLong); return; }
     input.value = "";
-    send({ text }, text);
+    // after typing, focus follows the answer too: its first button (e.g. Confirm), or back to the field if it asks for text
+    send({ text }, text, { focus: true });
   });
   panel.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } });
 

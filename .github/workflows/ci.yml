@@ -15,6 +15,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund jsdom@26   # for tests/test_webchat_dom.py
       - run: pytest -q
   website:
     runs-on: ubuntu-latest
