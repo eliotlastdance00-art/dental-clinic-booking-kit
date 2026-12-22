@@ -445,6 +445,15 @@ class Storage:
                               (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, now.strftime(FMT), campaign))
         return int(cur.lastrowid)
 
+    def questions_since(self, since: datetime) -> int:
+        """Questions patients sent to the doctor since `since` (requests are kept for requests.keep_days)."""
+        return self.db.execute("SELECT COUNT(*) FROM requests WHERE kind = 'question' AND created_at >= ?",
+                               (since.strftime(FMT),)).fetchone()[0]
+
+    def web_visitors_since(self, since: datetime) -> int:
+        """New website-chat visitors since `since` (one per token the server issued)."""
+        return self.db.execute("SELECT COUNT(*) FROM web_tokens WHERE created_at >= ?", (since.strftime(FMT),)).fetchone()[0]
+
     # ---- ad campaigns: the first code a patient came with ----
     def campaign_arrive(self, user_key: str, campaign: str, now: datetime) -> None:
         """Keep the first campaign only; later codes from the same patient do not replace it."""

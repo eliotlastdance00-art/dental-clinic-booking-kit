@@ -69,7 +69,7 @@ border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;c
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row3{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid transparent;
 font:600 17px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--primary{background:var(--primary);color:#fff}.btn--secondary{background:#fff;color:var(--ink);border-color:var(--control)}
-.btn--small{min-height:40px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
+.btn--small{min-height:44px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
 .sticky{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line)}
 details.svc{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px}
@@ -77,7 +77,17 @@ details.svc summary{display:flex;justify-content:space-between;gap:10px;padding:
 details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-items:center;min-height:44px}.check input{width:20px;height:20px}
 .hours td,.hours th{padding:6px 4px;text-align:left}.hours{width:100%;border-collapse:collapse}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
-.stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+.stat b{display:block;font-size:22px}
+.ov h2{margin:0 0 10px;font-size:20px}.ov h3{margin:16px 0 8px;font-size:17px}.ov__grid{display:grid;gap:var(--s)}
+@media(min-width:1100px){.ov__grid{grid-template-columns:1fr 1fr;align-items:start}.ov__grid .card{margin-bottom:0}.ov__grid{margin-bottom:var(--s)}}
+.ov__list{list-style:none;margin:0;padding:0}.ov__list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+.ov__list li:first-child{border-top:0}.ov__time{min-width:3.2em;font-variant-numeric:tabular-nums}
+.ov__list--q li{display:block}.ov__list--q p{margin:4px 0 0;overflow-wrap:anywhere}
+.ov__next{margin:12px 0 0}.ov__empty{margin:0}.badge{display:inline-block;min-width:1.6em;padding:0 6px;border-radius:999px;background:var(--primary);color:#fff;font-size:14px;text-align:center;vertical-align:middle}
+.ov__scroll{overflow-x:auto}.ov__table{border-collapse:collapse;width:100%;min-width:320px}.ov__table th,.ov__table td{text-align:left;padding:8px;border-top:1px solid var(--line)}
+.ov__table td{font-variant-numeric:tabular-nums}.ov__table thead th{border-top:0;color:var(--muted);font-size:14px}
+.ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+.ov__foot form{margin:0}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
 # The side menu: group titles without nesting, so every page stays one click away.
@@ -192,15 +202,84 @@ def message_page(t, text: str, lang: str = "en") -> str:
 
 
 # ---------- pages ----------
-def dashboard(t, *, plan: str, health: dict | None, versions: int, csrf: str) -> str:
-    stats = [(t("plan_label"), plan.capitalize())]
+QUESTION_CHARS = 220
+
+
+def _day(d, weekdays: list[str]) -> str:
+    return f"{weekdays[d.weekday()]} {d:%d.%m}"
+
+
+def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, csrf: str, now, weekdays: list[str], bot: str = "") -> str:
+    """The Overview: today, questions waiting for the doctor, the last 30 days, then plan and versions (small).
+    `data` comes from bot.web.overview: numbers read from the database only."""
+    camp = f'<a href="/admin/campaigns">{e(t("ov_share_ad"))}</a>'
+    # ---- today ----
+    if not data["has_db"]:
+        today = f'<p class="hint">{e(t("ov_no_db"))}</p>'
+    else:
+        if data["today"]:
+            rows = "".join(f'<li><b class="ov__time">{e(r["time"])}</b><span>{e(r["service"])}</span><span class="hint">{e(r["name"])}</span></li>'
+                           for r in data["today"])
+            today = f'<ul class="ov__list">{rows}</ul>'
+        else:
+            today = f'<p class="ov__empty">{e(t("ov_no_bookings"))} {camp}</p>'
+        nf = data["next_free"]
+        if nf:
+            when = f'{_day(nf["at"], weekdays)}, {nf["at"]:%H:%M}' if nf["at"].date() != now.date() else f'{e(t("ov_today_word"))}, {nf["at"]:%H:%M}'
+            today += f'<p class="ov__next">{e(t("ov_next_free"))} <b>{e(when)}</b> <span class="hint">({e(nf["service"])})</span></p>'
+        else:
+            today += f'<p class="ov__next">{e(t("ov_no_free"))} <a href="/admin/hours">{e(t("ov_check_hours"))}</a></p>'
+    sec_today = (f'<section class="card ov" aria-labelledby="ov-today"><h2 id="ov-today">{e(t("ov_today"))}'
+                 f' <span class="hint">{e(_day(now.date(), weekdays))}</span></h2>{today}</section>')
+    # ---- waiting for you ----
+    n = data["questions_total"]
+    if not data["has_db"]:
+        wait = f'<p class="hint">{e(t("ov_no_db"))}</p>'
+    elif not n:
+        wait = f'<p class="ov__empty">{e(t("ov_no_questions"))} <a href="/admin/chat">{e(t("ov_chat_settings"))}</a></p>'
+    else:
+        items = []
+        for q in data["questions"]:
+            txt = q["text"] if len(q["text"]) <= QUESTION_CHARS else q["text"][:QUESTION_CHARS].rstrip() + "…"
+            phone = (f' · <a href="tel:{e(q["phone"])}">{e(q["phone"])}</a>' if q["phone"] else "")
+            items.append(f'<li><span class="hint">{e(_day(q["at"].date(), weekdays))} {q["at"]:%H:%M} · '
+                         f'{e(t("ov_ch_" + q["channel"]) if q["channel"] in ("telegram", "webchat") else q["channel"])}{phone}</span><p>{e(txt)}</p></li>')
+        more = n - len(data["questions"])
+        wait = f'<ul class="ov__list ov__list--q">{"".join(items)}</ul>'
+        if more > 0:
+            wait += f'<p class="hint">{e(t("ov_more").replace("{n}", str(more)))}</p>'
+        answer = f'<a class="btn btn--primary" href="https://t.me/{e(bot)}" rel="noopener">{e(t("ov_answer_tg"))}</a>'
+        wait += (f'<div class="actions">{answer}</div><p class="hint">{e(t("ov_answer_hint"))}</p>' if bot
+                 else f'<p class="hint">{e(t("ov_answer_cmd"))}</p>')
+    count = f' <span class="badge">{n}</span>' if n else ""
+    sec_wait = (f'<section class="card ov" aria-labelledby="ov-wait"><h2 id="ov-wait">{e(t("ov_waiting"))}{count}</h2>{wait}</section>')
+    # ---- last 30 days ----
+    p = data["period"]
+    if not data["has_db"]:
+        last = f'<p class="hint">{e(t("ov_no_db"))}</p>'
+    else:
+        tiles = [(t("ov_web_chats"), p["visitors"]), (t("ov_questions"), p["questions"]), (t("ov_bookings"), p["bookings"]), (t("ov_visits"), p["visits"])]
+        last = ('<div class="stats">' + "".join(f'<div class="stat"><span class="hint">{e(k)}</span><b>{v}</b></div>' for k, v in tiles)
+                + f'</div><p class="hint">{e(t("ov_period_hint"))}</p>')
+        if data["ads"]:
+            rows = "".join(f'<tr><th scope="row">{e(a["name"])} <span class="hint">{e(a["code"])}</span></th><td>{a["chats"]}</td>'
+                           f'<td>{a["bookings"]}</td><td>{a["visits"]}</td></tr>' for a in data["ads"])
+            last += (f'<h3>{e(t("ov_by_ad"))}</h3><div class="ov__scroll"><table class="ov__table"><thead><tr><th scope="col">{e(t("ov_ad"))}</th>'
+                     f'<th scope="col">{e(t("ov_chats"))}</th><th scope="col">{e(t("ov_bookings"))}</th><th scope="col">{e(t("ov_visits"))}</th>'
+                     f'</tr></thead><tbody>{rows}</tbody></table></div>')
+        else:
+            last += f'<p class="ov__empty">{e(t("ov_no_ads"))} <a href="/admin/campaigns">{e(t("ov_make_ad"))}</a></p>'
+    sec_last = (f'<section class="card ov" aria-labelledby="ov-last"><h2 id="ov-last">{e(t("ov_last").replace("{n}", str(p["days"])))}</h2>{last}</section>')
+    # ---- plan and versions, small ----
+    facts = [(t("plan_label"), plan.capitalize())]
     if health:
-        stats += [(t("status_label"), health.get("status", "?")), (t("bookings_today"), str(health.get("bookings_today", "–")))]
-    stats.append((t("versions"), str(versions)))
-    cards = "".join(f'<div class="stat"><span class="hint">{e(k)}</span><b>{e(v)}</b></div>' for k, v in stats)
+        facts.append((t("status_label"), str(health.get("status", "?"))))
+    facts.append((t("versions"), str(versions)))
+    small = " · ".join(f'{e(k)}: <b>{e(v)}</b>' for k, v in facts)
     undo = (f'<form method="post" action="/admin/undo"><input type="hidden" name="csrf" value="{e(csrf)}">'
-            f'<button class="btn btn--secondary" {"disabled" if not versions else ""}>{e(t("undo"))}</button></form>')
-    return f'<div class="stats">{cards}</div><div class="actions">{undo}</div>'
+            f'<button class="btn btn--secondary btn--small" {"disabled" if not versions else ""}>{e(t("undo"))}</button></form>')
+    foot = f'<footer class="ov__foot"><p class="hint">{small}</p>{undo}</footer>'
+    return f'<div class="ov__grid">{sec_today}{sec_wait}</div>{sec_last}{foot}'
 
 
 def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors: Errors, csrf: str, tabs: str = "") -> str:

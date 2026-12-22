@@ -7,8 +7,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
@@ -17,7 +19,9 @@ from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve, text
 from ..core.plans import enabled, web_chat_settings
+from ..storage import Storage
 from . import views
+from .overview import overview
 from .uploads import VIDEO_MAX, check
 
 log = logging.getLogger("dental-bot")
@@ -35,8 +39,11 @@ def _locales() -> dict[str, dict]:
 
 class AdminApp:
     def __init__(self, store: SettingsStore, auth: Auth, *, site_dir: Path, uploads_dir: Path,
-                 health: Callable[[], dict] | None = None, secure_cookie: bool = False, chat=None):
+                 health: Callable[[], dict] | None = None, secure_cookie: bool = False, chat=None,
+                 db: Storage | None = None, clock: Callable[[], datetime] | None = None):
         self.store, self.auth = store, auth
+        self.db = db                          # the bot's database for the Overview, or None (web-only mode without one)
+        self.clock = clock                    # tests pass a fixed time; otherwise the clinic's local time
         self.chat = chat                      # WebChatChannel, or None when the bot is not running (python -m bot web)
         self.site_dir, self.uploads = Path(site_dir), Path(uploads_dir)
         self.health = health
@@ -149,11 +156,25 @@ class AdminApp:
     async def script(self, request: web.Request):
         return web.FileResponse(Path(__file__).parent / "static" / "admin.js", headers={"Content-Type": "text/javascript; charset=utf-8"})
 
+    def _now(self, c: dict) -> datetime:
+        if self.clock:
+            return self.clock()
+        return datetime.now(ZoneInfo(c["timezone"])).replace(tzinfo=None, second=0, microsecond=0)
+
     async def dashboard(self, request: web.Request):
         raw = self.store.load_raw()
-        t, _ = self._t(raw)
-        body = views.dashboard(t, plan=raw.get("plan", "standard"), health=self.health() if self.health else None,
-                               versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf)
+        t, lang = self._t(raw)
+        c = resolve(dict(raw))
+        now = self._now(c)
+        try:
+            data = overview(self.db, c, now, lang)
+        except Exception:                     # the Overview must never take the panel down
+            log.exception("Overview data failed")
+            data = overview(None, c, now, lang)
+        weekdays = self.locales.get(lang, self.locales["en"]).get("weekdays_short") or self.locales["en"]["weekdays_short"]
+        body = views.dashboard(t, data, plan=raw.get("plan", "standard"), health=self.health() if self.health else None,
+                               versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
+                               now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))
 
     async def section(self, request: web.Request):
