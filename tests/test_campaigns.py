@@ -221,8 +221,8 @@ def test_admin_page_creates_a_link_to_copy(tmp_path):
             assert r.status == 303
             html = await (await client.get("/admin/campaigns", headers={"X-Forwarded-Proto": "https",
                                                                          "X-Forwarded-Host": "clinic.example"})).text()
-            assert 'value="https://clinic.example/?c=insta1" readonly' in html
-            assert 'value="https://t.me/DemoClinicBot?start=book_consult-c-insta1" readonly' in html
+            assert 'readonly>https://clinic.example/?c=insta1</textarea>' in html             # wraps: the whole link shows
+            assert 'readonly>https://t.me/DemoClinicBot?start=book_consult-c-insta1</textarea>' in html
             assert "Instagram &lt;spring&gt;" in html and "<spring>" not in html
             r = await client.post("/admin/campaigns", data={"csrf": csrf, "remove": "insta1"}, allow_redirects=False)
             assert r.status == 303 and store.load_raw()["campaigns"] == []

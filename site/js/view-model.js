@@ -156,7 +156,7 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
         : { label: t("call_to_book"), href: book.tel, iconName: "phone" },
       texts: {
         title: t("chat_title"), close: t("chat_close"), log: t("chat_log"), input: t("chat_input"), phone: t("chat_input_phone"),
-        send: t("chat_send"), you: t("chat_you"), bot: t("chat_bot"), replies: t("chat_replies"), connecting: t("chat_connecting"),
+        send: t("chat_send"), you: t("chat_you"), bot: t("chat_bot"), doctor: t("chat_doctor"), replies: t("chat_replies"), connecting: t("chat_connecting"),
         reconnecting: t("chat_reconnecting"), offline: t("chat_offline"), retry: t("chat_retry"), slow: t("chat_slow"),
         off: t("chat_unavailable"), error: t("chat_error"), tooLong: t("chat_too_long"),
       },

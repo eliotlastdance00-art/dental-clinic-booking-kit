@@ -175,6 +175,14 @@ test("bubbles: the patient's words are text, the bot's are the safe subset; scre
   assert.ok(bot.includes("<b>Booked</b>") && bot.includes("&lt;script&gt;"));
 });
 
+test("the doctor's own answer is marked as the doctor's, with the same safe text as the bot's", () => {
+  const doc = chatBubble({ from: "doctor", html: "Dr. Leyla: <b>Yes</b><img src=x onerror=alert(1)>", who: "Doctor" });
+  assert.match(doc, /class="bubble bubble--bot bubble--doctor"/);
+  assert.match(doc, /<span class="sr-only">Doctor: <\/span>Dr\. Leyla: <b>Yes<\/b>&lt;img/);
+  assert.doesNotMatch(chatBubble({ from: "bot", html: "x", who: "Assistant" }), /bubble--doctor/);
+  for (const lang of ["en", "ru", "tk"]) assert.ok(loadLocale(lang).site.chat_doctor, lang);
+});
+
 test("answer buttons: actions stay in the chat, only web and phone links are allowed", () => {
   const html = quickReplies({ label: "Choose", rows: [[{ label: "Tomorrow 10:30", action: "early:2030-01-08T10:30" }],
     [{ label: "Map", url: "https://maps.example/x" }, { label: "Bad", url: "javascript:alert(1)" }, { label: "Call", url: "tel:+99312345678" }]] });

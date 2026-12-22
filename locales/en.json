@@ -89,6 +89,7 @@
     "chat_send": "Send",
     "chat_you": "You",
     "chat_bot": "Assistant",
+    "chat_doctor": "Doctor",
     "chat_replies": "Choose an answer",
     "chat_connecting": "Connecting…",
     "chat_reconnecting": "Connection lost. Reconnecting…",

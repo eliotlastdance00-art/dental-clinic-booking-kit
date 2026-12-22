@@ -51,7 +51,7 @@ details.svc summary{display:flex;justify-content:space-between;gap:10px;padding:
 details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-items:center;min-height:44px}.check input{width:20px;height:20px}
 .hours td,.hours th{padding:6px 4px;text-align:left}.hours{width:100%;border-collapse:collapse}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
-.stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+.stat b{display:block;font-size:22px}textarea.link{min-height:0;background:var(--bg);word-break:break-all;resize:none}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
 SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media", "chat", "campaigns"]
@@ -257,7 +257,7 @@ def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, er
     for r in rows:
         def link(label: str, url: str, key: str) -> str:
             return (f'<div class="field"><label for="{e(key)}">{e(label)}</label>'
-                    f'<input type="text" id="{e(key)}" value="{e(url)}" readonly></div>')
+                    f'<textarea id="{e(key)}" class="link" rows="2" readonly>{e(url)}</textarea></div>')   # wraps: the whole link shows
         links = link(t("camp_site_link"), r["site"], f'site-{r["code"]}')
         links += link(t("camp_bot_link"), r["bot"], f'bot-{r["code"]}') if r["bot"] else f'<p class="hint">{e(t("camp_no_bot"))}</p>'
         out.append(
