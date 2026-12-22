@@ -80,12 +80,14 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .stat b{display:block;font-size:22px}
 .ov h2{margin:0 0 10px;font-size:20px}.ov h3{margin:16px 0 8px;font-size:17px}.ov__grid{display:grid;gap:var(--s)}
 @media(min-width:1100px){.ov__grid{grid-template-columns:1fr 1fr;align-items:start}.ov__grid .card{margin-bottom:0}.ov__grid{margin-bottom:var(--s)}}
-.ov__list{list-style:none;margin:0;padding:0}.ov__list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
-.ov__list li:first-child{border-top:0}.ov__time{min-width:3.2em;font-variant-numeric:tabular-nums}
+.ov__list{list-style:none;margin:0;padding:0}.ov__list li{display:grid;grid-template-columns:3.4em 1fr;gap:4px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+.ov__list li:first-child{border-top:0}.ov__time{font-variant-numeric:tabular-nums}
 .ov__list--q li{display:block}.ov__list--q p{margin:4px 0 0;overflow-wrap:anywhere}
 .ov__next{margin:12px 0 0}.ov__empty{margin:0}.badge{display:inline-block;min-width:1.6em;padding:0 6px;border-radius:999px;background:var(--primary);color:#fff;font-size:14px;text-align:center;vertical-align:middle}
-.ov__scroll{overflow-x:auto}.ov__table{border-collapse:collapse;width:100%;min-width:320px}.ov__table th,.ov__table td{text-align:left;padding:8px;border-top:1px solid var(--line)}
-.ov__table td{font-variant-numeric:tabular-nums}.ov__table thead th{border-top:0;color:var(--muted);font-size:14px}
+.ov__scroll{overflow-x:auto}.ov__table{border-collapse:collapse;width:100%}.ov__table th,.ov__table td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
+.ov__table td,.ov__table thead th+th{text-align:right;font-variant-numeric:tabular-nums}.ov__table thead th{border-top:0;color:var(--muted);font-size:14px}
+.ov__table tbody th{overflow-wrap:anywhere}.ov__table tbody th .hint{display:block;font-weight:400}
+@media(max-width:480px){.ov__table{font-size:15px}.ov__table thead th{font-size:13px}}
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
 .ov__foot form{margin:0}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
@@ -218,7 +220,7 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
         today = f'<p class="hint">{e(t("ov_no_db"))}</p>'
     else:
         if data["today"]:
-            rows = "".join(f'<li><b class="ov__time">{e(r["time"])}</b><span>{e(r["service"])}</span><span class="hint">{e(r["name"])}</span></li>'
+            rows = "".join(f'<li><b class="ov__time">{e(r["time"])}</b><span>{e(r["service"])} <span class="hint">{e(r["name"])}</span></span></li>'
                            for r in data["today"])
             today = f'<ul class="ov__list">{rows}</ul>'
         else:
