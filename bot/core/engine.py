@@ -34,6 +34,7 @@ log = logging.getLogger("dental-bot")
 LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_address_day": 20}
 
 BOOKING_STEPS = ("day", "time", "name", "phone", "confirm")   # a session in one of these with a service = a booking under way
+MESSAGE_LIMIT = 4000   # Telegram takes up to 4096 characters; long lists of requests are sent in parts below this
 REQUEST_DEFAULTS = {"abandoned_after_minutes": 60, "keep_days": 30}
 
 
@@ -839,20 +840,41 @@ class Engine:
 
     def requests_cmd(self, ctx: _Ctx) -> None:
         lang = self.owner_lang
-        rows = self.db.open_requests()
+        rows = self.db.open_requests(limit=300)
         if not rows:
             ctx.say(self.t(lang, "owner_req_none"))
             return
-        ctx.say(self.t(lang, "owner_req_list", n=len(rows)) + "\n\n" + "\n\n".join(self.request_text(r) for r in rows),
-                _rows([Button(self.t(lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in rows], 3))
+        for reply in self.request_pages(self.t(lang, "owner_req_list", n=len(rows)), rows):
+            ctx.turn.replies.append(reply)
+
+    def request_buttons(self, rows) -> list[list[Button]]:
+        return _rows([Button(self.t(self.owner_lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in rows], 3)
+
+    def request_pages(self, header: str, rows) -> list[Reply]:
+        """Requests as messages under MESSAGE_LIMIT characters. A request is never split, and each message carries the
+        buttons of its own requests."""
+        pages: list[list] = [[]]
+        size = len(header)
+        for r in rows:
+            part = len(self.request_text(r)) + 2
+            if pages[-1] and size + part > MESSAGE_LIMIT:
+                pages.append([])
+                size = 0
+            pages[-1].append(r)
+            size += part
+        out = []
+        for i, page in enumerate(pages):
+            body = "\n\n".join(self.request_text(r) for r in page)
+            out.append(Reply((header + "\n\n" + body) if i == 0 else body, self.request_buttons(page)))
+        return out
 
     def check_requests(self, now: datetime) -> list[Outbound]:
         """tick(): remind patients who stopped in the middle of a booking (once), note it for the doctor, send the
         doctor what waited for opening time in one message, and forget old requests."""
         out: list[Outbound] = []
         before = now - timedelta(minutes=self.req_setting("abandoned_after_minutes"))
-        for user_key, st in self.db.stale_sessions(before):
-            if st.get("nudged") or st.get("step") not in BOOKING_STEPS or st.get("service") not in self.services or "_ch" not in st:
+        for user_key, st in self.db.stale_sessions(before, BOOKING_STEPS):
+            if st.get("service") not in self.services or "_ch" not in st:
                 continue
             lang, sid = st.get("_lang", self.c["default_language"]), st["service"]
             out.append(Outbound(st["_ch"], st["_chat"], Reply(self.t(lang, "unfinished_reminder", service=self.svc_name(sid, lang)),
@@ -864,12 +886,12 @@ class Engine:
         if self.owners and self.is_open(now):
             waiting = self.db.unnotified_requests()
             if waiting:
-                lang = self.owner_lang
-                body = self.t(lang, "owner_req_digest", n=len(waiting)) + "\n\n" + "\n\n".join(self.request_text(r) for r in waiting)
-                buttons = _rows([Button(self.t(lang, "owner_req_done_n", id=r["id"]), f"rq:{r['id']}") for r in waiting], 3)
-                out.extend(Outbound(ch, chat, Reply(body, buttons)) for ch, chat in self.owners)
+                for reply in self.request_pages(self.t(self.owner_lang, "owner_req_digest", n=len(waiting)), waiting):
+                    out.extend(Outbound(ch, chat, reply) for ch, chat in self.owners)
                 self.db.mark_requests_notified([r["id"] for r in waiting])
-        self.db.prune_requests(now - timedelta(days=self.req_setting("keep_days")))
+        keep = now - timedelta(days=self.req_setting("keep_days"))
+        self.db.prune_requests(keep)
+        self.db.prune_sessions(keep)
         return out
 
     def tick(self) -> list[Outbound]:

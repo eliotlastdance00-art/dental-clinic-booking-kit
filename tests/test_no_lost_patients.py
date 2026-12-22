@@ -255,3 +255,42 @@ def test_website_questions_and_unfinished_bookings_reach_the_doctor():
     sent = to_doctor(out)
     assert len(sent) == 1 and "website chat" in sent[0].reply.text and "entering the name" in sent[0].reply.text
     assert all(other not in str(dict(r)) for r in e.db.open_requests())    # only the hash is stored
+
+
+# ---------- long lists fit Telegram's limit (4096 characters per message) ----------
+def parts_ok(replies, ids):
+    seen = []
+    for r in replies:
+        assert len(r.text) < 4096
+        in_text = [i for i in ids if f"#{i}</b>" in r.text]
+        assert [b.action for row in r.buttons for b in row] == [f"rq:{i}" for i in in_text]   # buttons with their own requests
+        seen += in_text
+    assert seen == ids                                                    # every request, once, never cut in two
+
+
+def test_twelve_long_night_questions_reach_the_doctor_in_parts():
+    e = engine(SUN_10)
+    for n in range(12):
+        ask(e, user=str(100 + n), text=f"Q{n} " + "x" * 496)               # 500 characters each
+    e.at = datetime(2030, 1, 7, 9, 0)
+    sent = to_doctor(e.tick())
+    assert len(sent) > 1 and "12 new" in sent[0].reply.text
+    parts_ok([o.reply for o in sent], list(range(1, 13)))
+    assert e.db.unnotified_requests() == []
+    listed = tg(e, "900", text="/requests")
+    assert len(listed.replies) > 1 and "Open requests: 12" in listed.replies[0].text
+    parts_ok(listed.replies, list(range(1, 13)))
+
+
+def test_only_booking_sessions_are_read_and_old_sessions_are_forgotten():
+    e = engine(keep_days=2)
+    half_booking(e, "5")
+    tg(e, "6", action="callme")                                           # waiting for a phone, not a booking
+    tg(e, "7", text="hello")                                              # a question not sent
+    e.at += timedelta(hours=2)
+    assert [k for k, _ in e.db.stale_sessions(e.at, ("day", "time", "name", "phone", "confirm"))] == ["telegram:5"]
+    e.tick()
+    assert e.db.stale_sessions(e.at, ("day", "time", "name", "phone", "confirm")) == []   # reminded ones are skipped
+    e.at += timedelta(days=2, minutes=1)
+    e.tick()
+    assert e.db.db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0

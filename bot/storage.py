@@ -456,6 +456,13 @@ class Storage:
     def prune_requests(self, before: datetime) -> int:
         return self.db.execute("DELETE FROM requests WHERE created_at < ?", (before.strftime(FMT),)).rowcount
 
-    def stale_sessions(self, before: datetime) -> list[tuple[str, dict]]:
-        rows = self.db.execute("SELECT user_key, state FROM sessions WHERE updated_at <= ?", (before.strftime(FMT),)).fetchall()
+    def stale_sessions(self, before: datetime, steps: tuple[str, ...]) -> list[tuple[str, dict]]:
+        """Sessions left in one of `steps` since `before` that have not been reminded yet."""
+        marks = ",".join("?" * len(steps))
+        rows = self.db.execute(f"SELECT user_key, state FROM sessions WHERE updated_at <= ? AND json_extract(state, '$.step') IN ({marks}) "
+                               "AND json_extract(state, '$.nudged') IS NULL", (before.strftime(FMT), *steps)).fetchall()
         return [(r["user_key"], json.loads(r["state"])) for r in rows]
+
+    def prune_sessions(self, before: datetime) -> int:
+        """Forget conversations nobody touched since `before` (the patient starts again from the menu)."""
+        return self.db.execute("DELETE FROM sessions WHERE updated_at < ?", (before.strftime(FMT),)).rowcount
