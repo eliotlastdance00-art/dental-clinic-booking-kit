@@ -54,7 +54,8 @@ export function createChat({ view, lang, campaign = () => null }) {
   const scroll = () => { log.scrollTop = log.scrollHeight; };
 
   function bubbleHtml(item) {
-    return chatBubble({ ...item, who: item.from === "me" ? v.texts.you : item.from === "bot" ? v.texts.bot : "" });
+    const who = { me: v.texts.you, bot: v.texts.bot, doctor: v.texts.doctor }[item.from] || "";
+    return chatBubble({ ...item, who });
   }
   function renderReplies() {
     const old = log.querySelector(".replies");
@@ -76,7 +77,7 @@ export function createChat({ view, lang, campaign = () => null }) {
   /** Engine replies (from a send, or later from the stream). */
   function receive(replies, { focus = false } = {}) {
     if (!replies.length) return;
-    for (const r of replies) add({ from: "bot", html: r.html });
+    for (const r of replies) add({ from: r.from === "doctor" ? "doctor" : "bot", html: r.html });   // "doctor": answered from Telegram
     const last = replies[replies.length - 1];
     saved.replies = last.buttons || [];
     saved.phone = !!last.ask_phone;

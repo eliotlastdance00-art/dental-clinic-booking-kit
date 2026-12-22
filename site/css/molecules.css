@@ -87,6 +87,7 @@
 /* website chat: messages, answer buttons, text field */
 .bubble { max-width: 88%; padding: var(--s-2) var(--s-3); border-radius: var(--r-md); line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }
 .bubble--bot { justify-self: start; background: var(--c-surface); border: var(--border); border-bottom-left-radius: var(--s-1); }
+.bubble--doctor { border-left: 3px solid var(--c-primary); }
 .bubble--me { justify-self: end; background: var(--c-primary-soft); color: var(--c-ink); border-bottom-right-radius: var(--s-1); white-space: pre-wrap; }
 .bubble--note { justify-self: stretch; max-width: none; display: grid; gap: var(--s-2); justify-items: start; background: var(--c-danger-soft);
   color: var(--c-danger); font-size: var(--fs-sm); }

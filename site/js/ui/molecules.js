@@ -83,10 +83,14 @@ export const estimateSummary = ({ title, count, total, clear }) => `
   <div class="estimate__actions">${price(total)}${button({ ...clear, variant: "secondary", size: "small" })}</div>`;
 
 // ---------- website chat ----------
-/** One message. Bot messages use the engine's <b>/<i> subset through richText; the patient's own words are plain text. */
-export const chatBubble = ({ from, html, text, who }) => `
-  <div class="bubble bubble--${from === "me" ? "me" : from === "note" ? "note" : "bot"}">${who ? `<span class="sr-only">${esc(who)}: </span>` : ""}${
-    from === "bot" ? richText(html) : esc(text)}</div>`;
+/** One message. Server messages (the bot, or the doctor answering from Telegram) use the engine's <b>/<i> subset
+ * through richText; the patient's own words are plain text. The doctor's answer looks like a server message with a mark. */
+export const chatBubble = ({ from, html, text, who }) => {
+  const server = from === "bot" || from === "doctor";
+  const kind = from === "me" ? "me" : from === "note" ? "note" : from === "doctor" ? "bot bubble--doctor" : "bot";
+  return `
+  <div class="bubble bubble--${kind}">${who ? `<span class="sr-only">${esc(who)}: </span>` : ""}${server ? richText(html) : esc(text)}</div>`;
+};
 
 /** Buttons under the newest bot message. Actions go back to the engine; links open web pages or the phone. */
 export const quickReplies = ({ rows, label }) => rows.length ? `
