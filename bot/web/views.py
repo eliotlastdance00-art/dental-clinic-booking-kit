@@ -63,7 +63,7 @@ h1{font-size:26px;margin:8px 0 16px}h2{font-size:19px;margin:24px 0 8px}
 .flash--ok{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}
 .field{display:grid;gap:4px;margin-bottom:14px}.field label,.legend{font-weight:600;font-size:15px}
 .hint{color:var(--muted);font-size:14px}.err{color:var(--danger);font-size:14px;font-weight:600}
-input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],select,textarea{width:100%;min-height:44px;padding:8px 10px;
+input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],input[type=date],input[type=file],select,textarea{width:100%;min-height:44px;padding:8px 10px;
 border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:84px}
 [aria-invalid=true]{border-color:var(--danger);border-width:2px}
 .langs{display:grid;gap:8px}.langs .lang{display:grid;grid-template-columns:2.5em 1fr;gap:8px;align-items:start}.lang span{padding-top:10px;color:var(--muted);font-weight:600}
@@ -73,7 +73,7 @@ font:600 17px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--pri
 .btn--small{min-height:44px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
 .sticky{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;
-gap:8px 14px;align-items:center;box-shadow:0 -6px 12px -10px rgba(23,32,43,.35)}.save-note{font-weight:600;font-size:15px}
+gap:8px 14px;align-items:center}.card .sticky{position:static;background:transparent;padding-bottom:0}.save-note{font-weight:600;font-size:15px}
 .save-note--ok{color:var(--ok)}.save-note--error{color:var(--danger)}
 details.item{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px}
 details.item>summary{display:flex;gap:12px;padding:12px var(--s);cursor:pointer;min-height:48px;align-items:center;list-style:none}
@@ -101,7 +101,7 @@ transform:rotate(45deg);margin:-4px 4px 0 2px;flex:none;transition:transform .15
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
 .ov__foot form{margin:0}
 .bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:var(--s)}.bk__pick{display:flex;gap:6px;align-items:center;font-size:15px}
-.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
+.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__day--empty{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:10px var(--s);margin-bottom:8px}.bk__day--empty h2{margin:0;font-size:17px}.bk__day--empty p{margin:0}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
 .bk{padding:10px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:4px 0}.bk .actions{margin-top:6px}.bk form{margin:0}
 .bk__head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
 .st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--ink)}
@@ -358,7 +358,7 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
         label = _day(day, weekdays) + (f' · {t("bk_today_word")}' if day == today else "")
         head = f'<h2>{e(label)}' + (f' <span class="st st--cancelled">{e(t("bk_closed_day"))}</span>' if d["closed"] else "") + "</h2>"
         if not d["items"]:
-            out.append(f'<section class="card bk__day">{head}<p class="hint">{e(t("bk_none"))}</p></section>')
+            out.append(f'<section class="card bk__day bk__day--empty">{head}<p class="hint">{e(t("bk_none"))}</p></section>')
             continue
         items = []
         for r in d["items"]:
