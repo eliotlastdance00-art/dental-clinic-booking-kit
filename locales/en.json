@@ -239,7 +239,9 @@
     "owner_patient_says": "💬 <b>#{id}</b> ({via}):\n{text}",
     "doctor_says": "🩺 <b>{doctor}</b> wrote:\n{text}",
     "patient_forwarded": "Sent to the doctor.",
-    "talk_closed_patient": "{doctor} ended the chat. You can write again at any time."
+    "talk_closed_patient": "{doctor} ended the chat. You can write again at any time.",
+    "stats_campaigns": "<b>Ads</b> (chats · bookings · visits)",
+    "stats_campaign_row": "{name} [{code}]: {chats} · {bookings} · {visits}"
   },
   "admin": {
     "title": "Admin panel",
@@ -333,7 +335,25 @@
     "chat_greeting": "Greeting in the chat",
     "chat_greeting_hint": "Shown above the menu when a patient opens the chat. Leave all empty for the standard greeting; at most 600 characters.",
     "chat_not_in_plan": "Your plan does not include the website chat. These settings take effect once the plan includes it.",
-    "err_too_long": "Too long"
+    "err_too_long": "Too long",
+    "nav_campaigns": "Ad links",
+    "camp_intro": "Make one link per ad (for example, Instagram in spring). The statistics (/stats) and the CSV export then show how many chats, bookings and visits each ad brought. No cookies and no trackers: the code is only in the link.",
+    "camp_none": "No ad links yet.",
+    "camp_code": "Code",
+    "camp_code_hint": "2–16 lowercase Latin letters or digits, e.g. insta1. Patients see it in the link.",
+    "camp_name": "Name (only you see it)",
+    "camp_name_hint": "For example: Instagram, spring, 500 TMT",
+    "camp_service": "Opens the service",
+    "camp_service_any": "No service: the main menu",
+    "camp_service_hint": "Optional. The link then starts booking this service straight away.",
+    "camp_add": "Add ad link",
+    "camp_site_link": "Website link",
+    "camp_bot_link": "Telegram link",
+    "camp_no_bot": "Add the Telegram bot under Contacts to get a Telegram link too.",
+    "camp_copy_hint": "Click a link field, select all and copy.",
+    "camp_remove": "Remove",
+    "err_code": "Use 2–16 lowercase Latin letters or digits.",
+    "err_too_many": "There are already 50 ad links; remove one first."
   },
   "setup": {
     "title": "Connect your Telegram bot",

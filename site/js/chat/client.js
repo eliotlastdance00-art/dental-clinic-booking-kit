@@ -13,8 +13,8 @@ const STREAM_FAILS_BEFORE_POLLING = 3;
 
 export class ChatClient {
   constructor({ base = "chat/api", fetch, storage, onMessage = () => {}, onState = () => {}, lang = () => "en",
-                setTimeout: st = globalThis.setTimeout, clearTimeout: ct = globalThis.clearTimeout }) {
-    Object.assign(this, { base, fetch, storage, onMessage, onState, lang, st, ct });
+                campaign = () => null, setTimeout: st = globalThis.setTimeout, clearTimeout: ct = globalThis.clearTimeout }) {
+    Object.assign(this, { base, fetch, storage, onMessage, onState, lang, campaign, st, ct });
     this.running = false;
     this.fails = 0;
     this.timer = null;
@@ -35,7 +35,7 @@ export class ChatClient {
     let res;
     try {
       res = await this.fetch(`${this.base}/send`, { method: "POST", headers: this.headers(true),
-        body: JSON.stringify({ ...body, lang: this.lang() }) });
+        body: JSON.stringify({ ...body, lang: this.lang(), ...(this.campaign() ? { campaign: this.campaign() } : {}) }) });
     } catch {
       return { error: "offline" };
     }

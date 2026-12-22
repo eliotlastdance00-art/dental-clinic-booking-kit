@@ -11,22 +11,32 @@ export const has = (clinic, feature) => !clinic.features || clinic.features[feat
 
 export function initialState(clinic) {
   // interacted: after the first action the tooth chart no longer replays its intro animation
-  return { lang: clinic.default_language, currency: clinic.currency.base, estimate: [], tooth: null, symptom: null, open: [], interacted: false };
+  return { lang: clinic.default_language, currency: clinic.currency.base, estimate: [], tooth: null, symptom: null, open: [], interacted: false,
+           campaign: null };
 }
 
 /** The website chat runs only on the bot's own server (it writes `chat_endpoint`) and when the plan includes it.
  * On GitHub Pages or any static host there is no endpoint, so booking stays a Telegram link or a phone call. */
 export const chatOn = (clinic) => has(clinic, "web_chat") && !!clinic.chat_endpoint && (clinic.web_chat || {}).enabled !== false;
 
-function booking(clinic, t) {
+/** An ad campaign code from the page address (`?c=spring`), if the doctor created it; anything else is ignored. */
+export function campaignFrom(clinic, search) {
+  const code = new URLSearchParams(search).get("c");
+  return (clinic.campaigns || []).find((x) => x.code === code) || null;
+}
+
+function booking(clinic, t, campaign) {
   const tel = "tel:" + String(clinic.phone || "").replace(/[^\d+]/g, "");
   const bot = String(clinic.telegram_bot_username || "").replace(/^@/, "");
-  const url = (sid) => (bot ? `https://t.me/${encodeURIComponent(bot)}?start=${sid ? "book_" + sid : "book"}` : tel);
+  // the code rides along in Telegram's start parameter: book_<service>-c-<code> (letters, digits, _ and -, at most 64)
+  const tag = campaign ? `-c-${campaign.code}` : "";
+  const url = (sid) => (bot ? `https://t.me/${encodeURIComponent(bot)}?start=${sid ? "book_" + sid : "book"}${tag}` : tel);
   const chat = chatOn(clinic);
   // with the chat, every book button opens it; the link underneath still works without JavaScript
   const opens = (sid) => (chat ? { "data-action": "chat-open", "data-value": sid || null } : {});
-  const main = chat ? { label: t("book_cta"), href: url(), iconName: "chat", extra: opens() }
-    : bot ? { label: t("book_cta"), href: url(), iconName: "telegram", external: true }
+  const first = campaign && campaign.service ? campaign.service : undefined;   // an ad for one service opens it straight away
+  const main = chat ? { label: t("book_cta"), href: url(first), iconName: "chat", extra: opens(first) }
+    : bot ? { label: t("book_cta"), href: url(first), iconName: "telegram", external: true }
     : { label: t("call_to_book"), href: tel, iconName: "phone" };
   return { tel, bot, url, main, chat, opens };
 }
@@ -39,7 +49,7 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
   const p = (obj) => pick(obj, lang, clinic.default_language);
   const doctor = clinic.doctor;
   const name = p(doctor.name);
-  const book = booking(clinic, t);
+  const book = booking(clinic, t, state.campaign);
   const cur = clinic.currency;
   const money = (amount) => (amount === 0 ? { main: t("price_free"), base: null } : priceLabel(amount, state.currency, cur));
   const services = clinic.services;
@@ -63,7 +73,8 @@ export function buildView({ clinic, locale, languageNames, state, now }) {
         .map(([href, key]) => ({ href, label: t(key) })) },
       lang: clinic.languages.length > 1 ? {
         label: t("language_label"), current: locale.language_name,
-        items: clinic.languages.map((code) => ({ code, name: languageNames[code] || code, href: `?lang=${code}`, active: code === lang })),
+        items: clinic.languages.map((code) => ({ code, name: languageNames[code] || code, active: code === lang,
+          href: `?lang=${code}${state.campaign ? "&c=" + state.campaign.code : ""}` })),
       } : null,
     },
     hero: {

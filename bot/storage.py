@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS arrivals (
+    user_key   TEXT PRIMARY KEY,            -- the patient's first ad campaign, kept once
+    campaign   TEXT NOT NULL,
+    first_at   TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS talks (
     user_key   TEXT PRIMARY KEY,            -- the patient
     request_id INTEGER NOT NULL,
@@ -134,9 +139,11 @@ class Storage:
         for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("user_key", "TEXT"), ("channel", "TEXT"), ("chat_key", "TEXT"),
-                         ("phone_key", "TEXT"), ("origin", "TEXT")]:
+                         ("phone_key", "TEXT"), ("origin", "TEXT"), ("campaign", "TEXT")]:
             if col not in have:
                 self.db.execute(f"ALTER TABLE appointments ADD COLUMN {col} {ddl}")
+        if "campaign" not in {r["name"] for r in self.db.execute("PRAGMA table_info(requests)")}:
+            self.db.execute("ALTER TABLE requests ADD COLUMN campaign TEXT")
         have_wl = {r["name"] for r in self.db.execute("PRAGMA table_info(waitlist)")}
         for col in ["user_key", "channel", "chat_key"]:
             if col not in have_wl:
@@ -184,7 +191,7 @@ class Storage:
 
     def book(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str,
              start: datetime, end: datetime, name: str, phone: str, now: datetime,
-             limits: dict | None = None, origin: str | None = None) -> int | None:
+             limits: dict | None = None, origin: str | None = None, campaign: str | None = None) -> int | None:
         """Insert an appointment unless it overlaps another booked one. Atomic: the overlap and the limits are checked
         in the same transaction as the insert, so two quick requests cannot both pass.
 
@@ -204,8 +211,8 @@ class Storage:
                 cur.execute("ROLLBACK")
                 raise BookingLimit()
             cur.execute("INSERT INTO appointments (user_id, chat_id, user_key, channel, chat_key, lang, service_id, doctor_id, "
-                        "start, end, name, phone, created_at, phone_key, origin) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT), pkey, origin))
+                        "start, end, name, phone, created_at, phone_key, origin, campaign) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT), pkey, origin, campaign))
             new_id = cur.lastrowid
             cur.execute("COMMIT")
             return new_id
@@ -431,11 +438,28 @@ class Storage:
 
     # ---- open requests: questions for the doctor and unfinished bookings (nothing gets lost) ----
     def add_request(self, *, user_key: str, channel: str, chat_key: str, lang: str, kind: str, now: datetime,
-                    text: str | None = None, service_id: str | None = None, step: str | None = None, phone: str | None = None) -> int:
-        cur = self.db.execute("INSERT INTO requests (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, created_at) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                              (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, now.strftime(FMT)))
+                    text: str | None = None, service_id: str | None = None, step: str | None = None, phone: str | None = None,
+                    campaign: str | None = None) -> int:
+        cur = self.db.execute("INSERT INTO requests (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, created_at, campaign) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              (user_key, channel, chat_key, lang, kind, text, service_id, step, phone, now.strftime(FMT), campaign))
         return int(cur.lastrowid)
+
+    # ---- ad campaigns: the first code a patient came with ----
+    def campaign_arrive(self, user_key: str, campaign: str, now: datetime) -> None:
+        """Keep the first campaign only; later codes from the same patient do not replace it."""
+        self.db.execute("INSERT OR IGNORE INTO arrivals (user_key, campaign, first_at) VALUES (?, ?, ?)",
+                        (user_key, campaign, now.strftime(FMT)))
+
+    def campaign_of(self, user_key: str) -> str | None:
+        row = self.db.execute("SELECT campaign FROM arrivals WHERE user_key = ?", (user_key,)).fetchone()
+        return row["campaign"] if row else None
+
+    def campaign_arrivals(self, since: datetime) -> dict[str, int]:
+        """Patients who first came with each campaign since `since` (the "conversations" an ad started)."""
+        rows = self.db.execute("SELECT campaign, COUNT(*) AS n FROM arrivals WHERE first_at >= ? GROUP BY campaign",
+                               (since.strftime(FMT),)).fetchall()
+        return {r["campaign"]: r["n"] for r in rows}
 
     def get_request(self, req_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM requests WHERE id = ?", (req_id,)).fetchone()

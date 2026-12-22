@@ -82,6 +82,7 @@ class Engine:
         self.services = {s["id"]: s for s in clinic["services"]}
         self.symptoms = {s["id"]: s for s in clinic.get("symptoms", [])}
         self.owner_lang = clinic.get("owner_language", clinic["default_language"])
+        self.campaigns = {x["code"]: x for x in clinic.get("campaigns", [])}
 
     # ================= helpers =================
     def now(self) -> datetime:
@@ -169,6 +170,8 @@ class Engine:
     def handle(self, inc: Incoming) -> Turn:
         lang = self.db.get_lang(inc.user_key) or self.tr.pick(inc.lang_hint)
         ctx = _Ctx(inc, lang, self.db.get_session(inc.user_key))
+        if inc.campaign:
+            self.note_campaign(ctx, inc.campaign)
         try:
             if inc.action:
                 self._on_action(ctx, inc.action)
@@ -233,11 +236,16 @@ class Engine:
             owner_cmds[cmd]()
         elif cmd == "/claim":
             self.claim_owner(ctx, arg)
-        elif cmd == "/start" and arg.startswith("book"):
-            preset = arg[5:] if arg.startswith("book_") else None
-            self.book_start(ctx, preset)
         elif cmd == "/start":
-            self.start(ctx)
+            arg, code = self.split_campaign(arg)
+            if code:
+                self.note_campaign(ctx, code)
+            if arg.startswith("book"):
+                self.book_start(ctx, arg[5:] if arg.startswith("book_") else None)
+            elif code and self.campaigns[code].get("service"):
+                self.book_start(ctx, self.campaigns[code]["service"])      # the ad opens its service straight away
+            else:
+                self.start(ctx)
         elif cmd == "/book":
             self.book_start(ctx)
         elif cmd == "/cancel":
@@ -266,6 +274,26 @@ class Engine:
             self.menu(ctx)
 
     # ================= start / menu / language =================
+    # ================= ad campaigns =================
+    def split_campaign(self, arg: str) -> tuple[str, str | None]:
+        """"/start book_consult-c-spring" -> ("book_consult", "spring"); "c-spring" -> ("", "spring"). A code that is
+        unknown or malformed is ignored and the rest of /start works as before."""
+        if arg.startswith("c-"):
+            rest, code = "", arg[2:]
+        elif "-c-" in arg:
+            rest, code = arg.rsplit("-c-", 1)
+        else:
+            return arg, None
+        if code not in self.campaigns:
+            return arg, None
+        if rest and rest != "book" and not (rest.startswith("book_") and rest[5:] in self.services):
+            return arg, None          # e.g. a service id that itself contains "-c-"
+        return rest, code
+
+    def note_campaign(self, ctx: _Ctx, code: str) -> None:
+        if code in self.campaigns and not self.is_owner(ctx.inc):
+            self.db.campaign_arrive(ctx.key, code, self.now())
+
     def start(self, ctx: _Ctx) -> None:
         ctx.state.clear()
         if self.db.get_lang(ctx.key) is None:
@@ -553,7 +581,7 @@ class Engine:
                 appt_id = self.db.book(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=lang,
                                        service_id=svc["id"], start=start, end=start + timedelta(minutes=svc["duration"]),
                                        name=st["name"], phone=st["phone"], now=self.now(),
-                                       limits=self.limits(), origin=ctx.inc.origin)
+                                       limits=self.limits(), origin=ctx.inc.origin, campaign=self.db.campaign_of(ctx.key))
             except BookingLimit:
                 self.say_limit(ctx)
                 return
@@ -716,11 +744,23 @@ class Engine:
         base = self.c["currency"]["base"]
         none = self.t(lang, "none")
         top = ", ".join(f"{text(self.services[sid]['name'], lang)} ({n})" for sid, n in s["top_services"] if sid in self.services) or none
-        return self.t(lang, "stats", days=days, booked=s["booked"], cancelled=s["cancelled"], cancel_rate=s["cancel_rate"],
+        body = self.t(lang, "stats", days=days, booked=s["booked"], cancelled=s["cancelled"], cancel_rate=s["cancel_rate"],
                       completed=s["completed"], upcoming=s["upcoming"], confirmed_rate=s["confirmed_rate"],
                       revenue=fmt(s["revenue"], base), pipeline=fmt(s["pipeline"], base), top=html.escape(top),
                       weekday=self.tr.weekday(lang, s["busiest_weekday"]) if s["busiest_weekday"] is not None else none,
                       rating=f"{s['avg_rating']} ({s['ratings']})" if s["avg_rating"] is not None else none)
+        return body + self.campaign_stats(s["campaigns"], self.db.campaign_arrivals(now - timedelta(days=days)))
+
+    def campaign_stats(self, booked: dict, chats: dict) -> str:
+        """Conversations, bookings and visits per ad campaign: configured ones first, then codes no longer in the config."""
+        codes = list(self.campaigns) + sorted((set(booked) | set(chats)) - set(self.campaigns))
+        if not codes:
+            return ""
+        lang = self.owner_lang
+        lines = [self.t(lang, "stats_campaign_row", name=html.escape(self.campaigns.get(c, {}).get("name", c)), code=c,
+                        chats=chats.get(c, 0), bookings=booked.get(c, {}).get("bookings", 0), visits=booked.get(c, {}).get("visits", 0))
+                 for c in codes]
+        return "\n\n" + self.t(lang, "stats_campaigns") + "\n" + "\n".join(lines)
 
     def stats_cmd(self, ctx: _Ctx, arg: str) -> None:
         days = int(arg) if arg.isdigit() else 30
@@ -809,7 +849,7 @@ class Engine:
         ctx.state.clear()
         ctx.turn.close_keyboard = True
         req = self.db.add_request(user_key=ctx.key, channel=ctx.inc.channel, chat_key=ctx.inc.chat, lang=ctx.lang, kind="question",
-                                  text=question, phone=phone, now=self.now())
+                                  text=question, phone=phone, now=self.now(), campaign=self.db.campaign_of(ctx.key))
         ctx.say(self.t(ctx.lang, "q_sent", eta=self.answer_eta(ctx.lang)), self.back_to_menu(ctx.lang))
         ctx.turn.pushes.extend(self.notify_request(req))
 
@@ -900,7 +940,8 @@ class Engine:
             out.append(Outbound(st["_ch"], st["_chat"], Reply(self.t(lang, "unfinished_reminder", service=self.svc_name(sid, lang)),
                                                              [[Button(self.t(lang, "unfinished_continue"), f"book_svc:{sid}")]])))
             req = self.db.add_request(user_key=user_key, channel=st["_ch"], chat_key=st["_chat"], lang=lang, kind="unfinished",
-                                      service_id=sid, step=st.get("step"), phone=st.get("phone"), now=now)
+                                      service_id=sid, step=st.get("step"), phone=st.get("phone"), now=now,
+                                      campaign=self.db.campaign_of(user_key))
             self.db.save_session(user_key, {**st, "nudged": True}, now)       # never a second reminder for this booking
             out.extend(self.notify_request(req))
         if self.owners and self.is_open(now):

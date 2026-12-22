@@ -10,7 +10,7 @@ import re
 from datetime import date
 from typing import Protocol
 
-from ..config import DAYS, list_specialties
+from ..config import CAMPAIGN_CODE, CAMPAIGNS_MAX, DAYS, list_specialties
 
 THEMES = ["clinical", "calm", "playful"]
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -207,6 +207,9 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
         if "symptoms" in c:                    # keep the doctor's own symptoms consistent with their services
             c["symptoms"] = [dict(s, services=[x for x in s["services"] if x in known]) for s in c["symptoms"]]
             c["symptoms"] = [s for s in c["symptoms"] if s["services"]]
+        # an ad link for a removed service keeps working and opens the main menu instead
+        if "campaigns" in c:
+            c["campaigns"] = [{k: v for k, v in x.items() if k != "service" or v in known} for x in c["campaigns"]]
     return c, errors
 
 
@@ -286,4 +289,32 @@ def apply_chat(raw: dict, form: Form) -> tuple[dict, dict]:
             if lang not in greeting and f"greeting_{lang}" not in errors:
                 errors[f"greeting_{lang}"] = "required"     # all languages or none, so no patient gets an empty greeting
     c["web_chat"] = {"enabled": bool(form.get("enabled")), **({"greeting": greeting} if greeting else {})}
+    return c, errors
+
+
+def apply_campaigns(raw: dict, form: Form, service_ids: list[str]) -> tuple[dict, dict]:
+    """Add a campaign (code, name, optional service) or remove one ("remove" = its code). Codes stay lowercase
+    letters and digits, so they fit Telegram's start parameter and a web address without escaping."""
+    c, errors = copy.deepcopy(raw), {}
+    camps = list(c.get("campaigns", []))
+    gone = _text(form, "remove")
+    if gone:
+        c["campaigns"] = [x for x in camps if x.get("code") != gone]
+        return c, errors
+    code, name, service = _text(form, "code").lower(), " ".join(_text(form, "name").split()), _text(form, "service")
+    if not CAMPAIGN_CODE.match(code):
+        errors["code"] = "code"
+    elif any(x.get("code") == code for x in camps):
+        errors["code"] = "duplicate"
+    if not name:
+        errors["name"] = "required"
+    elif len(name) > 60:
+        errors["name"] = "too_long"
+    if service and service not in service_ids:
+        errors["service"] = "choice"
+    if len(camps) >= CAMPAIGNS_MAX:
+        errors["code"] = "too_many"
+    if not errors:
+        camps.append({"code": code, "name": name, **({"service": service} if service else {})})
+        c["campaigns"] = camps
     return c, errors

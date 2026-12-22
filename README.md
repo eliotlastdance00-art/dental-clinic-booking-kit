@@ -237,6 +237,26 @@ it empty for the standard one). Changes are live after saving, without a restart
 **Patients without Telegram** get their reminders in the chat the next time they open it; the doctor sees their
 phone number in `/today`.
 
+## Ad links: which ad brings bookings
+
+In **Admin panel → Ad links** the doctor creates one link per ad: a short code (2–16 lowercase letters or digits),
+a name only the doctor sees, and optionally a service the link opens straight away. The page shows two links to copy:
+
+- **Website:** `https://<your site>/?c=insta1`. The code stays in the address only (no cookies, no storage, no
+  third-party trackers). Every Telegram button on the page then carries it, and the website chat sends it with each message.
+- **Telegram:** `https://t.me/<bot>?start=book_consult-c-insta1`, or `?start=c-insta1` without a service. This works with
+  the existing `book_<service>` links and stays within Telegram's rule for start parameters (at most 64 characters:
+  `A–Z a–z 0–9 _ -`).
+
+The bot keeps the **first** code a patient came with and saves it with their booking and with questions and unfinished
+bookings for the doctor. `/stats` adds a line per ad: conversations (patients who first came with it) · bookings ·
+visits; the CSV export (`/export`) has a `campaign` column. An unknown or malformed code is ignored and `/start` works
+as usual. The public site gets only the codes, never the names.
+
+```json
+"campaigns": [{"code": "insta1", "name": "Instagram, spring", "service": "consult"}]
+```
+
 ## Plans
 
 Each installation has a `plan` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"whatsapp": false}`.

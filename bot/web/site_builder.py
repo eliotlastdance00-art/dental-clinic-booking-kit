@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..config import ROOT
+from ..config import ROOT, public_clinic
 
 log = logging.getLogger("dental-bot")
 
@@ -24,7 +24,8 @@ def build_site(out: Path, clinic: dict, uploads: Path | None = None, chat: bool 
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(ROOT / "site", tmp)
     (tmp / "data" / "locales").mkdir(parents=True)
-    data = {**clinic, "chat_endpoint": CHAT_ENDPOINT} if chat else {k: v for k, v in clinic.items() if k != "chat_endpoint"}
+    pub = public_clinic(clinic)
+    data = {**pub, "chat_endpoint": CHAT_ENDPOINT} if chat else {k: v for k, v in pub.items() if k != "chat_endpoint"}
     (tmp / "data" / "clinic.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     for f in (ROOT / "locales").glob("*.json"):
         shutil.copy(f, tmp / "data" / "locales" / f.name)
