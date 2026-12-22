@@ -13,6 +13,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parent.parent
+CAMPAIGN_CODE = re.compile(r"^[a-z0-9]{2,16}$")   # fits Telegram's start parameter (A-Z a-z 0-9 _ -, up to 64) with "book_<service>-c-"
+CAMPAIGNS_MAX = 50
 PRESETS = ROOT / "presets"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -248,6 +250,22 @@ def validate(c: dict) -> None:
         if unknown or not sym.get("services"):
             raise ConfigError(f"symptom {sid}: services must list existing service ids (unknown: {unknown})")
 
+    camps = c.get("campaigns", [])
+    if not isinstance(camps, list) or len(camps) > CAMPAIGNS_MAX:
+        raise ConfigError(f"campaigns must be a list of at most {CAMPAIGNS_MAX}: [{{\"code\": \"spring\", \"name\": \"...\"}}]")
+    seen = set()
+    for camp in camps:
+        code = camp.get("code") if isinstance(camp, dict) else None
+        if not isinstance(code, str) or not CAMPAIGN_CODE.match(code):
+            raise ConfigError(f"campaign code '{code}' must be 2-16 characters: a-z or 0-9")
+        if code in seen:
+            raise ConfigError(f"duplicate campaign code: {code}")
+        seen.add(code)
+        if not isinstance(camp.get("name"), str) or not 0 < len(camp["name"]) <= 60:
+            raise ConfigError(f"campaign {code}: name must be 1-60 characters")
+        if camp.get("service") not in (None, *ids):
+            raise ConfigError(f"campaign {code}: service must be an existing service id")
+
     for key in ["tagline", "address"]:
         if key in c:
             _need_langs(c[key], langs, key)
@@ -262,3 +280,12 @@ def validate(c: dict) -> None:
     for i, f in enumerate(c.get("faq", [])):
         _need_langs(f.get("q"), langs, f"faq[{i}].q")
         _need_langs(f.get("a"), langs, f"faq[{i}].a")
+
+
+def public_clinic(c: dict) -> dict:
+    """The config as the public website gets it. Campaign names are the doctor's own notes (which ad, which budget),
+    so the site gets only the codes and services it needs to keep a code in its links."""
+    out = dict(c)
+    if "campaigns" in out:
+        out["campaigns"] = [{"code": x["code"], **({"service": x["service"]} if x.get("service") else {})} for x in out["campaigns"]]
+    return out

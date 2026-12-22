@@ -15,7 +15,7 @@ from aiohttp import web
 from ..admin import forms as F
 from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
-from ..config import DAYS, ROOT, ConfigError, resolve
+from ..config import DAYS, ROOT, ConfigError, resolve, text
 from ..core.plans import enabled, web_chat_settings
 from . import views
 from .uploads import VIDEO_MAX, check
@@ -198,6 +198,9 @@ class AdminApp:
             body = views.prices(t, base=c["currency"]["base"], codes=codes, get=get, errors=errors, csrf=csrf)
         elif name == "chat":
             body = views.chat(t, langs, get, errors, csrf, in_plan=enabled(c, "web_chat"))
+        elif name == "campaigns":
+            body = views.campaigns(t, self.campaign_rows(request, c, lang), [(s["id"], text(s["name"], lang)) for s in c["services"]],
+                                   get, errors, csrf)
         elif name == "media":
             doc = raw.get("doctor", {})
             body = views.media(t, photo=doc.get("photo") or None, video=doc.get("video") or None, errors=errors, csrf=csrf)
@@ -206,6 +209,21 @@ class AdminApp:
         if errors and not flash:
             flash = ("error", t("errors_found"))
         return self._page(request, raw, name, body, flash, status)
+
+    @staticmethod
+    def campaign_rows(request, c: dict, lang: str) -> list[dict]:
+        """Each campaign with its two links. The website link uses the address this panel was opened at (the bot's server
+        also serves the site); behind a proxy, X-Forwarded-Proto/Host give the public one."""
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+        host = request.headers.get("X-Forwarded-Host", request.host).split(",")[0].strip()
+        bot = str(c.get("telegram_bot_username") or "").lstrip("@")
+        names = {s["id"]: text(s["name"], lang) for s in c["services"]}
+        rows = []
+        for x in c.get("campaigns", []):
+            start = (f"book_{x['service']}-c-{x['code']}" if x.get("service") else f"c-{x['code']}")
+            rows.append({"code": x["code"], "name": x["name"], "service_name": names.get(x.get("service"), ""),
+                         "site": f"{proto}://{host}/?c={x['code']}", "bot": f"https://t.me/{bot}?start={start}" if bot else None})
+        return rows
 
     async def _submit(self, request, name: str, raw: dict, data):
         if name == "profile":
@@ -222,6 +240,8 @@ class AdminApp:
             new, errors = F.apply_prices(raw, data)
         elif name == "chat":
             new, errors = F.apply_chat(raw, data)
+        elif name == "campaigns":
+            new, errors = F.apply_campaigns(raw, data, [s["id"] for s in resolve(dict(raw))["services"]])
         else:
             raise web.HTTPNotFound()
         if errors:

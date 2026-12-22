@@ -4,7 +4,7 @@ import { clinicNow } from "./domain/calendar.js";
 import { clean, toggle } from "./domain/estimate.js";
 import { displayCurrencies } from "./domain/money.js";
 import { page, regions } from "./ui/page.js";
-import { buildView, initialState } from "./view-model.js";
+import { buildView, campaignFrom, initialState } from "./view-model.js";
 
 const data = JSON.parse(document.getElementById("data").textContent);
 const { clinic, languageNames } = data;
@@ -17,6 +17,7 @@ const store = {
 };
 
 const state = initialState(clinic);
+state.campaign = campaignFrom(clinic, location.search);   // kept in the address only: no cookies, no storage
 const wantedLang = new URLSearchParams(location.search).get("lang") || store.get("lang");
 const savedCurrency = store.get("currency");
 if (displayCurrencies(clinic.currency).includes(savedCurrency)) state.currency = savedCurrency;
@@ -50,7 +51,7 @@ async function openChat(serviceId, el) {
   try {
     if (!chat) {
       const { createChat } = await import("./chat/controller.js");
-      chat = chat || createChat({ view: view().chat, lang: () => state.lang });
+      chat = chat || createChat({ view: view().chat, lang: () => state.lang, campaign: () => state.campaign && state.campaign.code });
     }
     chat.open(serviceId, el);
   } catch {

@@ -54,7 +54,7 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
-SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media", "chat"]
+SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media", "chat", "campaigns"]
 
 
 def _attr_err(name: str, errors: Errors) -> str:
@@ -245,3 +245,32 @@ def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: b
             f'<span class="hint">{e(t("chat_enabled_hint"))}</span></div>' +
             tri(t, "greeting", t("chat_greeting"), langs, get, errors, textarea=True, hint=t("chat_greeting_hint")))
     return form("/admin/chat", csrf, body, t)
+
+
+def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, errors: Errors, csrf: str) -> str:
+    """Ad links: one row per campaign with its website and Telegram links (read-only fields to select and copy; the
+    admin page runs no scripts), a remove button, and a form to add one.
+    rows: [{code, name, service_name, site, bot}] where bot is None without a Telegram bot."""
+    out = [f'<p class="hint">{e(t("camp_intro"))}</p>']
+    if not rows:
+        out.append(f'<p>{e(t("camp_none"))}</p>')
+    for r in rows:
+        def link(label: str, url: str, key: str) -> str:
+            return (f'<div class="field"><label for="{e(key)}">{e(label)}</label>'
+                    f'<input type="text" id="{e(key)}" value="{e(url)}" readonly></div>')
+        links = link(t("camp_site_link"), r["site"], f'site-{r["code"]}')
+        links += link(t("camp_bot_link"), r["bot"], f'bot-{r["code"]}') if r["bot"] else f'<p class="hint">{e(t("camp_no_bot"))}</p>'
+        out.append(
+            f'<div class="card"><h2>{e(r["name"])} <small>[{e(r["code"])}]</small></h2>'
+            + (f'<p class="hint">{e(t("camp_service"))}: {e(r["service_name"])}</p>' if r["service_name"] else "")
+            + links + f'<p class="hint">{e(t("camp_copy_hint"))}</p>'
+            f'<form method="post" action="/admin/campaigns"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            f'<input type="hidden" name="remove" value="{e(r["code"])}">'
+            f'<button class="btn btn--secondary btn--small">{e(t("camp_remove"))}</button></form></div>')
+    options = f'<option value="">{e(t("camp_service_any"))}</option>' + "".join(
+        f'<option value="{e(sid)}"{" selected" if get("service") == sid else ""}>{e(name)}</option>' for sid, name in services)
+    add = (field(t, "code", t("camp_code"), get("code", ""), errors, hint=t("camp_code_hint"), extra=' maxlength="16" autocomplete="off"')
+           + field(t, "name", t("camp_name"), get("name", ""), errors, hint=t("camp_name_hint"), extra=' maxlength="60"')
+           + f'<div class="field"><label for="service">{e(t("camp_service"))}</label><select id="service" name="service">{options}</select>'
+           f'<span class="hint">{e(t("camp_service_hint"))}</span>{_err("service", errors, t)}</div>')
+    return "".join(out) + f'<h2>{e(t("camp_add"))}</h2>' + form("/admin/campaigns", csrf, add, t, submit=t("camp_add"))

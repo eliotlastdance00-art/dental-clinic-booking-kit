@@ -22,6 +22,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
+from ..config import CAMPAIGN_CODE
 from ..core.engine import Engine
 from ..core.messages import Incoming, Outbound, Reply, Turn
 from ..core.plans import web_chat_on
@@ -189,7 +190,9 @@ class WebChatChannel:
         if not self.visitor_limit.allow(vid):
             raise ChatError(429, "slow_down")
         inc = self.to_incoming(vid, body)
-        turn: Turn = self.engine.handle(replace(inc, origin=self.origin(ip)))
+        camp = body.get("campaign")
+        camp = camp if isinstance(camp, str) and CAMPAIGN_CODE.match(camp) else None     # anything else is ignored
+        turn: Turn = self.engine.handle(replace(inc, origin=self.origin(ip), campaign=camp))
         await self.dispatcher.send_all(turn.pushes)
         # No outbox position here: messages waiting in the outbox (a reminder) are read by the stream or the inbox
         # from the position the widget last saw, so a reply can never make the widget skip them.

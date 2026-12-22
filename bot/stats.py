@@ -18,6 +18,13 @@ def compute(rows, clinic: dict, now: datetime) -> dict:
     ratings = [r["rating"] for r in rows if r["rating"] is not None]
     reminded = [r for r in booked if r["reminders"]]
     weekdays = Counter(datetime.strptime(r["start"], FMT).weekday() for r in booked)
+    campaigns: dict[str, dict] = {}
+    for r in booked:
+        code = r["campaign"] if "campaign" in r.keys() else None
+        if code:
+            d = campaigns.setdefault(code, {"bookings": 0, "visits": 0})
+            d["bookings"] += 1
+            d["visits"] += datetime.strptime(r["end"], FMT) <= now
     return {
         "total": len(rows),
         "booked": len(booked),
@@ -32,10 +39,12 @@ def compute(rows, clinic: dict, now: datetime) -> dict:
         "busiest_weekday": weekdays.most_common(1)[0][0] if weekdays else None,
         "avg_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
         "ratings": len(ratings),
+        "campaigns": campaigns,     # code -> bookings (not cancelled) and visits (bookings already past)
     }
 
 
-EXPORT_FIELDS = ["id", "start", "end", "service_id", "name", "phone", "status", "confirmed", "rating", "channel", "lang", "created_at"]
+EXPORT_FIELDS = ["id", "start", "end", "service_id", "name", "phone", "status", "confirmed", "rating", "channel", "lang", "created_at",
+                 "campaign"]
 
 
 def to_csv(rows) -> bytes:

@@ -18,7 +18,7 @@ const session = {   // the conversation itself stays in this tab only
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-export function createChat({ view, lang }) {
+export function createChat({ view, lang, campaign = () => null }) {
   let v = view;                         // vm.chat: texts, endpoint, fallback
   let opener = null;
   let busy = false;
@@ -32,7 +32,7 @@ export function createChat({ view, lang }) {
   const log = q("log");
 
   const client = new ChatClient({
-    base: v.endpoint, fetch: (...a) => fetch(...a), storage: local, lang,
+    base: v.endpoint, fetch: (...a) => fetch(...a), storage: local, lang, campaign,
     onMessage: (m) => { receive([m]); },
     onState: (s) => status(s === "reconnecting" ? v.texts.reconnecting : ""),
   });
