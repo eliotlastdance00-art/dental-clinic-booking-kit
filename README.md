@@ -171,19 +171,28 @@ tests/                 pytest suite; tests/js: node --test for the website
 
 ## First run: connect the doctor's bot
 
-No token to copy into files. Start the server with `python -m bot`: without a bot token it prints a private setup link.
+No token to copy into files. Start the server with `python -m bot`. Without a bot token the website, its chat and the admin panel already work (on `WEB_PORT`, default 8080), and the console shows two private links: one to the setup page and one to the admin panel.
 
 1. The doctor creates a bot with @BotFather and pastes the token into the setup page. It is checked with Telegram `getMe` and stored only in `data/secrets.json` (file mode 600).
-2. The server restarts into the full bot by itself.
+2. The server restarts with the bot by itself.
 3. The page shows a code: the doctor sends `/claim CODE` to the bot (within 30 minutes, once) and becomes its owner. From then on bookings and alerts go to the doctor, and `/admin` opens the panel.
 
 <img src="docs/screenshots/setup.png" alt="Setup page: connect your Telegram bot" width="30%">
+
+### Without Telegram
+
+Nothing waits for Telegram. It connects in the background and is tried again until it answers.
+
+| | Website, chat, admin panel | Reminders for website patients | Messages through Telegram |
+|---|---|---|---|
+| No bot token | work | in the chat | none: the doctor sees bookings and questions in the admin panel |
+| Telegram cannot be reached | work | in the chat | wait and go out later (see [When a message cannot be sent](#when-a-message-cannot-be-sent)) |
 
 ## Admin panel for the doctor
 
 The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
 
-- **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password).
+- **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password). Without a bot, or when Telegram cannot be reached at the start, the server console shows such a link.
 - **Menu:** grouped pages, always one click away. **Work:** overview, bookings, website chat, ad links. **My website:** profile, contacts, hours, services and prices, photo and video. **Settings:** specialty and look, exchange rates. From 900 px the menu is a side bar; on a phone a sticky bar names the page and has a **Menu** button (works without JavaScript).
 - **Overview:** the first page. **Today:** today's bookings (time, service, the patient's first name) and the next free time. **Waiting for you:** unanswered patient questions with a link to answer them in the bot (`/requests`). **Last 30 days:** website chats, questions, bookings and visits (counted like `/stats`), and chats, bookings and visits per ad link. Plan, status and saved versions (with **Undo**) are small, at the bottom. Every number is read from the bot's database; nothing is estimated. With `python -m bot web` the page uses `DB_PATH` only if that database already exists, and otherwise says that bookings appear once the bot runs.
 - **Bookings:** today and the next 7 days (a date picker and ← / → move by a week). Each booking shows time, service, patient, phone, where the patient came from (Telegram, website chat, ad code) and its status. **Confirm**, **Cancel** (with an optional reason; the patient gets the same message as when the doctor cancels in Telegram, and anyone on the waiting list for that day is told), **Visited** / **No-show** (a no-show is not counted as a visit in `/stats`). Every change is listed under *Recent changes* and can be undone; undoing a cancellation books the time again only if it is still free and tells the patient. With `python -m bot web` the list is read only, because only the running bot can tell patients.
@@ -213,7 +222,7 @@ booking assistant as the Telegram bot: same steps, texts, rules and reminders.
 - The page must come from the bot's own server: `WEB_PORT=8080 python -m bot`. That server answers the chat API and
   builds the page with the chat. Copies on GitHub Pages or any static host have no chat: their book buttons stay
   Telegram links (or the phone when there is no bot), and so do they in browsers without JavaScript.
-- Plan **Pro** or higher (feature `web_chat`), and the switch in the admin panel (**Website chat**) left on.
+- The feature `web_chat` (in every plan), and the switch in the admin panel (**Website chat**) left on.
 - Behind nginx or Caddy:
   - `WEB_TRUST_PROXY=1`, so the limits see each visitor's IP;
   - buffering off for the stream, for example in nginx:
@@ -313,6 +322,7 @@ The report contains:
 - version, plan, enabled features and instance id;
 - database check;
 - time since the reminder job last ran;
+- whether Telegram is connected (`connected`, `unreachable`, `refused` for a wrong token, `off` without a bot); more than 5 minutes without it is a problem;
 - overdue reminders;
 - messages that wait to be sent, that never arrived, and that were refused (counts only, see below);
 - bookings today;

@@ -1,4 +1,4 @@
-python-telegram-bot[job-queue]>=22.0,<23
+python-telegram-bot>=22.0,<23
 python-dotenv>=1.0
 tzdata; platform_system == "Windows"
 aiohttp>=3.10,<4

@@ -1,5 +1,5 @@
-"""First run: no bot token yet. A setup page (opened with a one-time code printed on the server console) takes the
-BotFather token, checks it with Telegram getMe, stores it in data/secrets.json and restarts into the full bot.
+"""No bot token yet: the website and its chat already work, and a setup page (opened with a one-time code printed on the server console) takes the
+BotFather token, checks it with Telegram getMe, stores it in data/secrets.json and restarts with the bot.
 The page also prepares the /claim code the doctor sends to the bot to become its owner."""
 from __future__ import annotations
 
@@ -102,15 +102,13 @@ class SetupApp:
         self.secrets.update(telegram_token=token, claim_code=claim.code, claim_expires=claim.expires.isoformat())
         self.finished = True
         if self.on_done:
-            asyncio.get_running_loop().call_later(1.0, self.on_done)   # restart into the full bot after this page is sent
+            asyncio.get_running_loop().call_later(1.0, self.on_done)   # restart with the bot after this page is sent
         body = (f'<div class="flash flash--ok">{e(t("done").replace("{bot}", "@" + username))}</div>'
                 f'<div class="card"><p>{e(t("claim"))}</p><p style="font-size:28px;font-weight:700;letter-spacing:.08em">/claim {e(claim.code)}</p>'
                 f'<p class="hint">{e(t("claim_hint"))}</p>'
                 f'<a class="btn btn--primary" href="https://t.me/{e(username)}" target="_blank" rel="noopener">{e(t("open_bot"))}</a></div>')
         return self._html(body)
 
-    def app(self) -> web.Application:
-        app = web.Application(client_max_size=64 * 1024)
+    def register(self, app: web.Application) -> None:
         app.router.add_get("/setup", self.page)
         app.router.add_post("/setup", self.submit)
-        return app
