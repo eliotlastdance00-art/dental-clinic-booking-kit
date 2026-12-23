@@ -1,6 +1,7 @@
 """Health of one installation, for the doctor's provider and the future central monitoring panel.
 
-- report(): a JSON-friendly dict (also served at GET /health and printed by `python -m bot health`)
+- report(): a JSON-friendly dict (also served at GET /health on HEALTH_PORT and printed by `python -m bot health`);
+  the public website answers only its status
 - serve(): a tiny HTTP endpoint on the bot's event loop (HEALTH_PORT), no extra dependencies
 - heartbeat(): POST the report to MONITOR_URL every few minutes, so the panel notices when an installation goes quiet
 """
@@ -11,6 +12,7 @@ import collections
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime
 
@@ -22,8 +24,26 @@ log = logging.getLogger("dental-bot")
 TICK_LATE_SECONDS = 5 * 60   # the reminder job runs every minute; 5 minutes of silence means it is stuck
 
 
+PLACEHOLDER = re.compile(r"%(?:%|(?:\(\w+\))?[-#0 +]*\d*(?:\.\d+)?[a-zA-Z])")
+
+
+def without_values(record: logging.LogRecord) -> str:
+    """The text of a log line without the values filled into it: a value can be a patient's name or chat.
+    Of an error only its type stays."""
+    if not record.args:
+        return str(record.msg)
+    args = iter(record.args if isinstance(record.args, tuple) else ())
+
+    def fill(m: re.Match) -> str:
+        if m.group() == "%%":
+            return "%"
+        value = next(args, None)
+        return type(value).__name__ if isinstance(value, BaseException) else "…"
+    return PLACEHOLDER.sub(fill, str(record.msg))
+
+
 class ErrorLog(logging.Handler):
-    """Keeps the last warnings/errors in memory for the report."""
+    """Keeps the last warnings/errors in memory for the report, which leaves the clinic."""
 
     def __init__(self, size: int = 20):
         super().__init__(level=logging.WARNING)
@@ -31,7 +51,7 @@ class ErrorLog(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         self.items.append({"at": datetime.fromtimestamp(record.created).isoformat(timespec="seconds"),
-                           "level": record.levelname, "message": record.getMessage()[:300]})
+                           "level": record.levelname, "message": without_values(record)[:300]})
 
 
 class Health:

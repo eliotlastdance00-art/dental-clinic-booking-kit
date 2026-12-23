@@ -464,8 +464,8 @@ class AdminApp:
     async def health_json(self, request: web.Request):
         if not self.health:
             raise web.HTTPNotFound()
-        report = self.health()
-        return web.json_response(report, status=200 if report["status"] == "ok" else 503)
+        status = self.health()["status"]       # anyone can open this address, so it gives no details
+        return web.json_response({"status": status}, status=200 if status == "ok" else 503)
 
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self.security], client_max_size=VIDEO_MAX + 1024 * 1024)

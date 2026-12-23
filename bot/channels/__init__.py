@@ -24,16 +24,17 @@ class Dispatcher:
         self.channels[channel.name] = channel
 
     async def send_all(self, outs: list[Outbound]) -> int:
-        """Send each message through its channel. Failures are logged, never raised. Returns how many were sent."""
+        """Send each message through its channel. Failures are logged, never raised.
+        The log names no chat: a chat id is patient data. Returns how many were sent."""
         sent = 0
         for out in outs:
             ch = self.channels.get(out.channel)
             if ch is None:
-                log.warning("No adapter for channel %r, message to %s dropped", out.channel, out.chat)
+                log.warning("No adapter for channel %r, a message was dropped", out.channel)
                 continue
             try:
                 await ch.send(out)
                 sent += 1
             except Exception as e:  # one broken chat must not stop the others
-                log.warning("Message to %s:%s failed: %s", out.channel, out.chat, e)
+                log.warning(f"A message through {out.channel} failed: {type(e).__name__}")
         return sent
