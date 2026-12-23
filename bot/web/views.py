@@ -21,7 +21,7 @@ Errors = dict[str, str]
 CSS = """
 :root{--bg:#F7F9FA;--surface:#fff;--ink:#17202B;--muted:#5B6878;--primary:#0E7C74;--primary-strong:#0A5F59;--line:#DDE4E9;
 --control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:12px;--s:16px}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 .top{background:var(--surface);border-bottom:1px solid var(--line)}
 .top__row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:1200px;margin:0 auto;padding:10px var(--s)}
@@ -38,6 +38,13 @@ a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-o
 .nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:16px}
 .nav a:hover{background:#EEF3F5}.nav a[aria-current=page]{background:var(--primary);color:#fff;font-weight:600}
 .mbar{display:none}
+.ltabs{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:var(--s)}
+.ltabs__row{display:flex;flex-wrap:wrap;gap:6px}.ltabs .hint{margin:8px 0 0}
+.ltab{display:inline-flex;flex-direction:column;align-items:flex-start;min-height:48px;min-width:88px;padding:6px 12px;border-radius:8px;
+border:1px solid var(--control);background:#fff;color:var(--ink);font:inherit;cursor:pointer;text-align:left}
+.ltab__code{font-weight:700;font-size:15px}.ltab__note{font-size:13px;color:var(--muted)}
+.ltab[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff}.ltab[aria-pressed=true] .ltab__note{color:#fff}
+.ltabs__copy{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 main{min-width:0;padding:var(--s) 0 calc(var(--s)*2)}
 @media (max-width:899.98px){
 .shell{display:block;padding:0}.side{display:none}main{padding:var(--s)}
@@ -128,15 +135,36 @@ def tri(t, prefix: str, label: str, langs: list[str], get: Get, errors: Errors, 
         name = f"{prefix}_{lang}"
         tag = (f'<textarea id="{name}" name="{name}"{_attr_err(name, errors)}>{e(get(name, ""))}</textarea>' if textarea
                else f'<input type="text" id="{name}" name="{name}" value="{e(get(name, ""))}"{_attr_err(name, errors)}>')
-        rows.append(f'<div class="lang"><span>{lang.upper()}</span><div>{tag}{_err(name, errors, t)}</div></div>')
+        rows.append(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><div>{tag}{_err(name, errors, t)}</div></div>')
     return (f'<fieldset class="field" style="border:0;padding:0;margin:0 0 14px"><legend class="legend">{e(label)}</legend>'
             f'<div class="langs">{"".join(rows)}</div>{f"<span class=hint>{e(hint)}</span>" if hint else ""}</fieldset>')
 
 
-def form(action: str, csrf: str, body: str, t, multipart: bool = False, submit: str | None = None) -> str:
+def form(action: str, csrf: str, body: str, t, multipart: bool = False, submit: str | None = None, tabs: str = "") -> str:
     enc = ' enctype="multipart/form-data"' if multipart else ""
-    return (f'<form method="post" action="{e(action)}"{enc}><input type="hidden" name="csrf" value="{e(csrf)}">{body}'
+    return (f'<form method="post" action="{e(action)}"{enc}><input type="hidden" name="csrf" value="{e(csrf)}">{tabs}{body}'
             f'<div class="sticky"><button class="btn btn--primary" type="submit">{e(submit or t("save"))}</button></div></form>')
+
+
+def lang_tabs(t, langs: list[str], main: str, empty: dict[str, int], active: str | None = None) -> str:
+    """One tab row above a form's translatable fields. Every language stays in the form, so it posts without JavaScript;
+    admin.js only shows one language at a time (without it, all stay visible). Each tab says, in words, how many fields
+    are still empty in that language; a non-main language can copy the main language into its empty fields."""
+    if len(langs) < 2:
+        return ""
+    tabs, copies = [], []
+    for lang in langs:
+        n = empty.get(lang, 0)
+        note = t("lang_main") if lang == main else (t("lang_empty").replace("{n}", str(n)) if n else t("lang_full"))
+        tabs.append(f'<button type="button" class="ltab" data-tab="{e(lang)}" lang="{e(lang)}" aria-pressed="false">'
+                    f'<span class="ltab__code">{e(lang.upper())}</span><span class="ltab__note">{e(note)}</span></button>')
+        if lang != main and n:
+            copies.append(f'<button type="submit" name="copy_lang" value="{e(lang)}" formnovalidate data-copy="{e(lang)}" '
+                          f'class="btn btn--secondary btn--small">{e(t("lang_copy").replace("{lang}", lang.upper()).replace("{main}", main.upper()))}</button>')
+    return (f'<div class="ltabs" data-ltabs data-main="{e(main)}" data-active="{e(active or main)}">'
+            f'<div class="ltabs__row" role="group" aria-label="{e(t("lang_tabs"))}">{"".join(tabs)}</div>'
+            f'{f"<div class=ltabs__copy>{chr(10).join(copies)}</div>" if copies else ""}'
+            f'<p class="hint">{e(t("lang_hint").replace("{main}", main.upper()))}</p></div>')
 
 
 def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en",
@@ -147,7 +175,8 @@ def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[st
     here = e(t("nav_" + active))
     switch = lang_switch(t, langs=langs or [], current=lang, here=href(active), csrf=csrf)
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style></head><body>
+<meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style>
+<script src="/admin/admin.js" defer></script></head><body>
 <header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span><div class="top__tools">{switch}
 <a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>
 <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div></div></header>
@@ -174,12 +203,12 @@ def dashboard(t, *, plan: str, health: dict | None, versions: int, csrf: str) ->
     return f'<div class="stats">{cards}</div><div class="actions">{undo}</div>'
 
 
-def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors: Errors, csrf: str) -> str:
+def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors: Errors, csrf: str, tabs: str = "") -> str:
     years = getall("edu_year") + [""]
     texts = {lang: getall(f"edu_text_{lang}") + [""] for lang in langs}
     edu = []
     for i, y in enumerate(years):
-        cells = "".join(f'<div class="lang"><span>{lang.upper()}</span><input type="text" name="edu_text_{lang}" '
+        cells = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><input type="text" name="edu_text_{lang}" '
                         f'value="{e(texts[lang][i] if i < len(texts[lang]) else "")}" aria-label="{e(t("edu_text"))} {lang}"></div>' for lang in langs)
         edu.append(f'<div class="card"><div class="field"><label>{e(t("edu_year"))}<input type="number" name="edu_year" value="{e(y)}" '
                    f'min="1950" max="2100"{_attr_err(f"edu_year_{i}", errors)}></label>{_err(f"edu_year_{i}", errors, t)}</div>'
@@ -189,15 +218,15 @@ def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors
             + field(t, "since", t("since"), get("since", ""), errors, kind="number", extra=' min="1950" max="2100"')
             + tri(t, "bio", t("bio"), langs, get, errors, textarea=True)
             + f'<h2>{e(t("education"))}</h2>{"".join(edu)}')
-    return form("/admin/profile", csrf, body, t)
+    return form("/admin/profile", csrf, body, t, tabs=tabs)
 
 
-def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str) -> str:
+def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str, tabs: str = "") -> str:
     body = (field(t, "phone", t("phone"), get("phone", ""), errors, kind="tel")
             + tri(t, "address", t("address"), langs, get, errors)
             + field(t, "map_url", t("map_url"), get("map_url", ""), errors, kind="url")
             + field(t, "telegram_bot_username", t("bot_username"), get("telegram_bot_username", ""), errors, hint=t("bot_hint")))
-    return form("/admin/contacts", csrf, body, t)
+    return form("/admin/contacts", csrf, body, t, tabs=tabs)
 
 
 def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str) -> str:
@@ -216,15 +245,15 @@ def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str) -> str:
     return form("/admin/hours", csrf, body, t)
 
 
-def services(t, langs: list[str], rows: list[dict], base_currency: str, errors: Errors, csrf: str) -> str:
+def services(t, langs: list[str], rows: list[dict], base_currency: str, errors: Errors, csrf: str, tabs: str = "") -> str:
     """rows: [{id, price, duration, name: {lang}, description: {lang}, open: bool}] (+ one empty row is added)."""
     out = []
     for i, r in enumerate(rows + [{"id": "", "price": "", "duration": "30", "name": {}, "description": {}}]):
         new = not r["id"]
         row_errors = [k for k in errors if k.endswith(f"_{i}")]
-        names = "".join(f'<div class="lang"><span>{lang.upper()}</span><input type="text" name="name_{lang}" value="{e(r["name"].get(lang, ""))}" '
+        names = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><input type="text" name="name_{lang}" value="{e(r["name"].get(lang, ""))}" '
                         f'aria-label="{e(t("service_name"))} {lang}"></div>' for lang in langs)
-        descs = "".join(f'<div class="lang"><span>{lang.upper()}</span><textarea name="desc_{lang}" aria-label="{e(t("description"))} {lang}">'
+        descs = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><textarea name="desc_{lang}" aria-label="{e(t("description"))} {lang}">'
                         f'{e(r["description"].get(lang, ""))}</textarea></div>' for lang in langs)
         title = t("add_service") if new else f'{r["name"].get(langs[0], r["id"])} · {r["price"]} {base_currency}'
         out.append(
@@ -242,7 +271,7 @@ def services(t, langs: list[str], rows: list[dict], base_currency: str, errors: 
             + "</div></details>")
     reset = (f'<form method="post" action="/admin/services"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="reset" value="1">'
              f'<p class="hint">{e(t("reset_hint"))}</p><button class="btn btn--secondary btn--small">{e(t("reset_services"))}</button></form>')
-    return form("/admin/services", csrf, "".join(out), t) + f'<div class="card">{reset}</div>'
+    return form("/admin/services", csrf, "".join(out), t, tabs=tabs) + f'<div class="card">{reset}</div>'
 
 
 def appearance(t, *, profession: str, specialty: str, theme: str, langs: list[str], available: list[str],
@@ -291,7 +320,7 @@ def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str)
     return block("photo", photo, "image/jpeg,image/png,image/webp") + block("video", video, "video/mp4")
 
 
-def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: bool) -> str:
+def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: bool, tabs: str = "") -> str:
     """Website chat: switch and greeting. The plan note explains why the switch may have no effect."""
     note = "" if in_plan else f'<div class="flash flash--error" role="status">{e(t("chat_not_in_plan"))}</div>'
     checked = " checked" if get("enabled", "") else ""
@@ -299,7 +328,7 @@ def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: b
             f'<div class="field"><label class="check"><input type="checkbox" name="enabled" value="on"{checked}>{e(t("chat_enabled"))}</label>'
             f'<span class="hint">{e(t("chat_enabled_hint"))}</span></div>' +
             tri(t, "greeting", t("chat_greeting"), langs, get, errors, textarea=True, hint=t("chat_greeting_hint")))
-    return form("/admin/chat", csrf, body, t)
+    return form("/admin/chat", csrf, body, t, tabs=tabs)
 
 
 def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, errors: Errors, csrf: str) -> str:

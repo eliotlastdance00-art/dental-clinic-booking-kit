@@ -359,7 +359,15 @@
     "nav_group_settings": "Settings",
     "menu": "Menu",
     "menu_label": "Sections",
-    "panel_language": "Panel language"
+    "panel_language": "Panel language",
+    "lang_main": "main language",
+    "lang_empty": "{n} empty",
+    "lang_full": "all filled",
+    "lang_copy": "Copy {main} into empty {lang} fields",
+    "lang_tabs": "Language of the fields",
+    "lang_hint": "Only {main} (the main language) is required. An empty language shows the {main} text on the website and in the bot.",
+    "lang_copied": "The {main} text was copied into the empty {lang} fields. Check the translation, then save.",
+    "err_main_required": "Fill this in the main language too: empty languages use it."
   },
   "setup": {
     "title": "Connect your Telegram bot",

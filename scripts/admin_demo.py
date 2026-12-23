@@ -25,6 +25,8 @@ def main(link_file: str) -> None:
     store = SettingsStore(path=tmp / "doctor.json")
     raw = store.load_raw()
     raw["owner_language"] = "en"
+    if raw.get("doctor", {}).get("bio", {}).get("ru"):
+        raw["doctor"]["bio"]["ru"] = ""          # one empty translation, so the language tabs show their "empty" marker
     store.save(raw)
     auth = Auth()
     Path(link_file).write_text(f"http://127.0.0.1:{PORT}/admin/login?t={auth.new_link_token()}\n", encoding="utf-8")

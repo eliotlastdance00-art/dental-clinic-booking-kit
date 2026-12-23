@@ -23,7 +23,7 @@ from .uploads import VIDEO_MAX, check
 log = logging.getLogger("dental-bot")
 COOKIE = "adm"
 FORM = web.RequestKey("form", object)   # the parsed POST body, read once by the CSRF check
-ADMIN_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
+ADMIN_CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
              "frame-ancestors 'none'; base-uri 'none'")
 SITE_CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; "
             "script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
@@ -146,6 +146,9 @@ class AdminApp:
                 raise web.HTTPBadRequest(text=problem)
         raise web.HTTPSeeOther(back)
 
+    async def script(self, request: web.Request):
+        return web.FileResponse(Path(__file__).parent / "static" / "admin.js", headers={"Content-Type": "text/javascript; charset=utf-8"})
+
     async def dashboard(self, request: web.Request):
         raw = self.store.load_raw()
         t, _ = self._t(raw)
@@ -161,7 +164,7 @@ class AdminApp:
         return self._render(request, name, raw, self._values(name, raw), {}, self._flash(request, raw))
 
     def _values(self, name: str, raw: dict) -> F.SimpleForm:
-        c, langs = resolve(dict(raw)), raw["languages"]
+        c, langs = resolve(dict(raw), fill=False), raw["languages"]     # empty translations stay empty in the forms
         d: dict = {}
         if name == "profile":
             doc = raw.get("doctor", {})
@@ -193,21 +196,26 @@ class AdminApp:
                     d[f"rate_{code}"] = str(c["currency"].get("rates", {}).get(code, ""))
         return F.SimpleForm(d)
 
-    def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200):
+    def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200, active_lang=None):
         t, lang = self._t(raw)
-        c, langs = resolve(dict(raw)), raw["languages"]
+        c, langs = resolve(dict(raw), fill=False), raw["languages"]
+        main = raw.get("default_language") or langs[0]
         csrf = self.auth.session(request.cookies.get(COOKIE)).csrf
         get = lambda n, default="": values.get(n, default) or default  # noqa: E731
+        tabs = lambda form: views.lang_tabs(t, langs, main, missing_translations(form, langs, main), active_lang)  # noqa: E731
         if name == "profile":
-            body = views.profile(t, langs, get, lambda n: list(values.getall(n, [])), errors, csrf)
+            body = views.profile(t, langs, get, lambda n: list(values.getall(n, [])), errors, csrf, tabs=tabs(values))
         elif name == "contacts":
-            body = views.contacts(t, langs, get, errors, csrf)
+            body = views.contacts(t, langs, get, errors, csrf, tabs=tabs(values))
         elif name == "hours":
             body = views.hours(t, self.locales[lang]["weekdays_short"], get, errors, csrf)
         elif name == "services":
-            rows = [{"id": s["id"], "price": s["price"], "duration": s["duration"], "name": s["name"], "description": s.get("description", {})}
-                    for s in c["services"]]
-            body = views.services(t, langs, rows, c["currency"]["base"], errors, csrf)
+            rows = (service_rows(values, langs) if values.getall("service_id", []) else
+                    [{"id": s["id"], "price": s["price"], "duration": s["duration"], "name": s["name"], "description": s.get("description", {})}
+                     for s in c["services"]])
+            as_form = F.SimpleForm({f"{k}_{x}": [r[col].get(x, "") for r in rows] for k, col in (("name", "name"), ("desc", "description"))
+                                    for x in langs})
+            body = views.services(t, langs, rows, c["currency"]["base"], errors, csrf, tabs=tabs(as_form))
         elif name == "appearance":
             body = views.appearance(t, profession=c.get("profession", "dental"), specialty=c.get("specialty", ""), theme=c.get("theme", "clinical"),
                                     langs=c["languages"], available=sorted(self.locales), default_language=c["default_language"],
@@ -216,7 +224,7 @@ class AdminApp:
             codes = [x for x in c["currency"].get("display", []) if x != c["currency"]["base"]]
             body = views.prices(t, base=c["currency"]["base"], codes=codes, get=get, errors=errors, csrf=csrf)
         elif name == "chat":
-            body = views.chat(t, langs, get, errors, csrf, in_plan=enabled(c, "web_chat"))
+            body = views.chat(t, langs, get, errors, csrf, in_plan=enabled(c, "web_chat"), tabs=tabs(values))
         elif name == "campaigns":
             body = views.campaigns(t, self.campaign_rows(request, c, lang), [(s["id"], text(s["name"], lang)) for s in c["services"]],
                                    get, errors, csrf)
@@ -228,6 +236,17 @@ class AdminApp:
         if errors and not flash:
             flash = ("error", t("errors_found"))
         return self._page(request, raw, name, body, flash, status)
+
+    def _copy(self, request, name: str, raw: dict, data, target: str):
+        """"Copy from the main language": the same page again, with the target language's empty fields filled from the
+        main language and nothing saved, so the doctor can translate and then press Save."""
+        t, _ = self._t(raw)
+        main = raw.get("default_language") or raw["languages"][0]
+        if target not in raw["languages"] or target == main:
+            raise web.HTTPBadRequest(text="unknown language")
+        values = F.SimpleForm(F.copy_from_main(data, target, main))
+        flash = ("ok", t("lang_copied").replace("{lang}", target.upper()).replace("{main}", main.upper()))
+        return self._render(request, name, raw, values, {}, flash, active_lang=target)
 
     @staticmethod
     def campaign_rows(request, c: dict, lang: str) -> list[dict]:
@@ -245,6 +264,9 @@ class AdminApp:
         return rows
 
     async def _submit(self, request, name: str, raw: dict, data):
+        copy_to = data.get("copy_lang")
+        if copy_to is not None and name in ("profile", "contacts", "services", "chat"):
+            return self._copy(request, name, raw, data, str(copy_to))
         if name == "profile":
             new, errors = F.apply_profile(raw, data)
         elif name == "contacts":
@@ -326,6 +348,7 @@ class AdminApp:
         app.router.add_post("/admin/media/remove", self.remove_media)
         app.router.add_post(r"/admin/media/{kind:photo|video}", self.upload)
         app.router.add_post("/admin/language", self.language)
+        app.router.add_get("/admin/admin.js", self.script)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
         app.router.add_get("/health", self.health_json)
         if self.chat is not None:
@@ -335,3 +358,38 @@ class AdminApp:
         if self.site_dir.is_dir():
             app.router.add_static("/", self.site_dir, show_index=False, follow_symlinks=False)
         return app
+
+
+def missing_translations(form, langs: list[str], main: str) -> dict[str, int]:
+    """For each language, how many fields have a main-language text but are empty in that language. Reads every
+    <field>_<main> field of the form (repeated fields count once per row)."""
+    keys = form.data if isinstance(form, F.SimpleForm) else list(dict.fromkeys(form.keys()))
+    out = {x: 0 for x in langs if x != main}
+    for key in keys:
+        if not key.endswith(f"_{main}"):
+            continue
+        base = key[: -len(main)]
+        for i, text_ in enumerate(form.getall(key, [])):
+            if not str(text_).strip():
+                continue
+            for x in out:
+                other = form.getall(base + x, [])
+                if i >= len(other) or not str(other[i]).strip():
+                    out[x] += 1
+    return out
+
+
+def service_rows(form, langs: list[str]) -> list[dict]:
+    """The services as the doctor typed them (after "copy from the main language"), without the empty new row."""
+    col = lambda name: list(form.getall(name, []))  # noqa: E731
+    ids, prices, durations = col("service_id"), col("price"), col("duration")
+    names = {x: col(f"name_{x}") for x in langs}
+    descs = {x: col(f"desc_{x}") for x in langs}
+    at = lambda xs, i: xs[i] if i < len(xs) else ""  # noqa: E731
+    rows = []
+    for i, sid in enumerate(ids):
+        row = {"id": sid, "price": at(prices, i), "duration": at(durations, i) or "30", "open": True,
+               "name": {x: at(names[x], i) for x in langs}, "description": {x: at(descs[x], i) for x in langs}}
+        if sid or any(row["name"].values()):
+            rows.append(row)
+    return rows

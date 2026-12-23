@@ -62,8 +62,16 @@ def load_preset(profession: str, specialty: str) -> dict:
     return preset
 
 
-def resolve(raw: dict) -> dict:
-    """Fill everything the doctor did not set from the specialty preset and the plan. Returns a new dict."""
+def resolve(raw: dict, fill: bool = True) -> dict:
+    """Fill everything the doctor did not set from the specialty preset and the plan. Returns a new dict.
+
+    With `fill` (the default, for the website and the bot), a text left empty in a language shows the main language
+    (`default_language`). The admin panel reads with fill=False, so an empty field stays empty in its forms."""
+    c = _resolve(raw)
+    return _filled(c, list(c.get("languages") or []), c.get("default_language")) if fill else c
+
+
+def _resolve(raw: dict) -> dict:
     from .core.plans import PLANS, resolve_features
     c = dict(raw)
     plan = c.setdefault("plan", "standard")
@@ -88,18 +96,37 @@ def resolve(raw: dict) -> dict:
 
 
 def text(obj: dict | str, lang: str, fallback: str = "en") -> str:
-    """Pick the translation for lang from a {"en": ..., "ru": ...} object."""
+    """Pick the translation for lang from a {"en": ..., "ru": ...} object; an empty text counts as missing."""
     if isinstance(obj, str):
         return obj
-    return obj.get(lang) or obj.get(fallback) or next(iter(obj.values()), "")
+    return obj.get(lang) or obj.get(fallback) or next((v for v in obj.values() if v), "")
+
+
+def _is_translation(obj, langs) -> bool:
+    return isinstance(obj, dict) and bool(obj) and set(obj) <= set(langs) and all(isinstance(v, str) for v in obj.values())
+
+
+def _filled(obj, langs: list[str], main: str | None):
+    """A copy where every {lang: text} object has all languages: an empty or missing one gets the main language's
+    text (or, if that is empty too, the first text there is). Everything else is copied unchanged."""
+    if _is_translation(obj, langs):
+        first = obj.get(main, "").strip() and obj[main] or next((v for v in obj.values() if v.strip()), "")
+        return {lang: obj[lang] if str(obj.get(lang, "")).strip() else (obj.get(main, "") if lang == main else first)
+                for lang in langs}           # the main language itself is never filled in: validate() asks for it
+    if isinstance(obj, dict):
+        return {k: _filled(v, langs, main) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_filled(v, langs, main) for v in obj]
+    return obj
 
 
 def _need_langs(obj, langs, where):
+    """`langs` are the languages that must have a text: the main language (other languages fall back to it)."""
     if not isinstance(obj, dict):
         raise ConfigError(f"{where} must be an object with keys {langs}")
     missing = [lang for lang in langs if not str(obj.get(lang, "")).strip()]
     if missing:
-        raise ConfigError(f"{where} is missing translations: {', '.join(missing)}")
+        raise ConfigError(f"{where} needs a text in the main language: {', '.join(missing)}")
 
 
 def _hm_to_min(s: str, where: str) -> int:
@@ -116,6 +143,7 @@ def validate(c: dict) -> None:
     langs = c["languages"]
     if not langs or not all(isinstance(x, str) for x in langs):
         raise ConfigError("languages must be a non-empty list of language codes")
+    main = [c.get("default_language", langs[0])]       # only the main language is required; others fall back to it
     for key in ["default_language", "owner_language"]:
         if c.get(key, langs[0]) not in langs:
             raise ConfigError(f"{key} must be one of {langs}")
@@ -171,8 +199,8 @@ def validate(c: dict) -> None:
             raise ConfigError(f"service {sid}: duration must be a positive integer (minutes)")
         if not isinstance(s.get("price"), (int, float)) or s["price"] < 0:
             raise ConfigError(f"service {sid}: price must be 0 or more")
-        _need_langs(s.get("name"), langs, f"service {sid}.name")
-        _need_langs(s.get("description"), langs, f"service {sid}.description")
+        _need_langs(s.get("name"), main, f"service {sid}.name")
+        _need_langs(s.get("description"), main, f"service {sid}.description")
 
     from .core.plans import FEATURES, PLANS
     if c.get("plan", "standard") not in PLANS:
@@ -190,17 +218,17 @@ def validate(c: dict) -> None:
     d = c["doctor"]
     if not isinstance(d, dict):
         raise ConfigError("doctor must be an object with name, title, bio ...")
-    _need_langs(d.get("name"), langs, "doctor.name")
-    _need_langs(d.get("title"), langs, "doctor.title")
+    _need_langs(d.get("name"), main, "doctor.name")
+    _need_langs(d.get("title"), main, "doctor.title")
     if "bio" in d:
-        _need_langs(d["bio"], langs, "doctor.bio")
+        _need_langs(d["bio"], main, "doctor.bio")
     since = d.get("practising_since")
     if since is not None and not (isinstance(since, int) and 1950 <= since <= date.today().year):
         raise ConfigError("doctor.practising_since must be a year, e.g. 2013")
     for i, e in enumerate(d.get("education", [])):
         if not isinstance(e.get("year"), int):
             raise ConfigError(f"doctor.education[{i}].year must be a year")
-        _need_langs(e.get("text"), langs, f"doctor.education[{i}].text")
+        _need_langs(e.get("text"), main, f"doctor.education[{i}].text")
     for key in ["photo", "video"]:
         if d.get(key) is not None and not isinstance(d[key], str):
             raise ConfigError(f"doctor.{key} must be a file path or URL")
@@ -245,7 +273,7 @@ def validate(c: dict) -> None:
         if not sid or not re.match(r"^[a-z0-9_-]{1,24}$", sid) or sid in sym_ids:
             raise ConfigError(f"symptom id '{sid}' is missing, invalid or duplicated")
         sym_ids.add(sid)
-        _need_langs(sym.get("label"), langs, f"symptom {sid}.label")
+        _need_langs(sym.get("label"), main, f"symptom {sid}.label")
         unknown = [x for x in sym.get("services", []) if x not in ids]
         if unknown or not sym.get("services"):
             raise ConfigError(f"symptom {sid}: services must list existing service ids (unknown: {unknown})")
@@ -268,18 +296,18 @@ def validate(c: dict) -> None:
 
     for key in ["tagline", "address"]:
         if key in c:
-            _need_langs(c[key], langs, key)
+            _need_langs(c[key], main, key)
     j = c.get("journey")
     if j is not None:
         if not isinstance(j, dict) or not isinstance(j.get("steps"), list) or not 1 <= len(j["steps"]) <= 5:
             raise ConfigError("journey needs a title and 1-5 steps")
-        _need_langs(j.get("title"), langs, "journey.title")
+        _need_langs(j.get("title"), main, "journey.title")
         for i, st in enumerate(j["steps"]):
-            _need_langs(st.get("title"), langs, f"journey.steps[{i}].title")
-            _need_langs(st.get("text"), langs, f"journey.steps[{i}].text")
+            _need_langs(st.get("title"), main, f"journey.steps[{i}].title")
+            _need_langs(st.get("text"), main, f"journey.steps[{i}].text")
     for i, f in enumerate(c.get("faq", [])):
-        _need_langs(f.get("q"), langs, f"faq[{i}].q")
-        _need_langs(f.get("a"), langs, f"faq[{i}].a")
+        _need_langs(f.get("q"), main, f"faq[{i}].q")
+        _need_langs(f.get("a"), main, f"faq[{i}].a")
 
 
 def public_clinic(c: dict) -> dict:
