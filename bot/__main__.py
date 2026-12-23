@@ -188,7 +188,7 @@ def main() -> None:
             await health.heartbeat(monitor, token_m)
         app.job_queue.run_repeating(beat, interval=minutes * 60, first=30)
 
-    logging.info("Bot for %s is running (plan: %s). Press Ctrl+C to stop.", engine.c["name"], engine.c.get("plan"))
+    logging.info("Bot for %s is running (plan: %s). Press Ctrl+C to stop.", engine.c["name"], engine.c["package"])
     app.run_polling()
 
 

@@ -24,8 +24,8 @@ def test_defaults_keep_the_chat_on_with_the_standard_greeting():
     assert web_chat_settings(c) == {"enabled": True, "greeting": {}}
     assert web_chat_on(c)                                     # demo plan includes it
     assert not web_chat_on({**c, "web_chat": {"enabled": False}})
-    standard = resolve({**{k: v for k, v in c.items() if k != "features"}, "plan": "standard"})
-    assert not web_chat_on({**standard, "web_chat": {"enabled": True}})   # the switch cannot add what the plan lacks
+    without = resolve({**c, "features": {"web_chat": False}})
+    assert not web_chat_on({**without, "web_chat": {"enabled": True}})   # the switch cannot add what the plan lacks
 
 
 @pytest.mark.parametrize("bad", [{"enabled": "yes"}, {"greeting": {"de": "Hallo"}}, {"greeting": {"en": "x" * 601}}, "on"])

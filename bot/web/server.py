@@ -19,7 +19,7 @@ from ..admin import lists
 from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve, text
-from ..core.plans import enabled, web_chat_settings
+from ..core.plans import enabled, package_of, web_chat_settings
 from ..storage import Storage
 from . import views
 from .bookings import REASON_MAX, ActionError, Desk, parse_day
@@ -179,7 +179,7 @@ class AdminApp:
             log.exception("Overview data failed")
             data = overview(None, c, now, lang)
         weekdays = self._weekdays(lang)
-        body = views.dashboard(t, data, plan=raw.get("plan", "standard"), health=self.health() if self.health else None,
+        body = views.dashboard(t, data, plan=package_of(raw), health=self.health() if self.health else None,
                                versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                                now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))

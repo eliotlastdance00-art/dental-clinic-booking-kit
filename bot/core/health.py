@@ -16,6 +16,7 @@ from datetime import datetime
 
 from .. import __version__
 from .engine import Engine
+from .plans import package_of
 
 log = logging.getLogger("dental-bot")
 TICK_LATE_SECONDS = 5 * 60   # the reminder job runs every minute; 5 minutes of silence means it is stuck
@@ -68,7 +69,7 @@ class Health:
             "problems": problems,
             "instance_id": self.instance_id,
             "version": __version__,
-            "plan": e.c.get("plan", "standard"),
+            "plan": package_of(e.c),
             "features": sorted(f for f, on in (e.c.get("features") or {}).items() if on),
             "doctor": e.c.get("name"),
             "uptime_seconds": int(time.monotonic() - self.started),

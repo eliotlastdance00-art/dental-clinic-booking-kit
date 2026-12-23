@@ -33,10 +33,10 @@ class Clock(Engine):
         return self.at
 
 
-def clinic(plan="pro", camps=CAMPS):
+def clinic(package="standard", camps=CAMPS):
     raw = copy.deepcopy(load_clinic())
     raw.pop("features", None)
-    raw["plan"] = plan
+    raw["package"] = package
     raw["campaigns"] = copy.deepcopy(camps)
     c = resolve(raw)
     validate(c)
