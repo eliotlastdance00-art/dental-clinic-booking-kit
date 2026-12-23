@@ -1,9 +1,10 @@
-"""Login for the doctor: one-time links sent by the bot, then a session cookie with a CSRF token.
+"""Login for the doctor: one-time links sent by the bot (or the password, bot/admin/password.py), then a session cookie
+with a CSRF token.
 
 - Tokens are 256-bit random values; only their SHA-256 is kept (a leaked store does not leak live links).
 - A login link works once and expires after 15 minutes.
 - Sessions last 12 hours; each has its own CSRF token for forms. Comparisons are constant-time.
-Kept in memory: a restart simply asks the doctor for a new link from the bot."""
+Kept in memory: after a restart the doctor logs in again."""
 from __future__ import annotations
 
 import hashlib
@@ -24,6 +25,7 @@ def _digest(token: str) -> str:
 class Session:
     csrf: str
     expires: datetime
+    by_link: bool = False       # logged in with a one-time link, not with the password
 
 
 class Auth:
@@ -48,11 +50,20 @@ class Auth:
         expiry = self._links.pop(key, None)       # single use: removed whatever happens next
         if expiry is None or expiry < self.clock():
             return None
-        sid = secrets.token_urlsafe(32)
-        self._sessions[_digest(sid)] = Session(csrf=secrets.token_urlsafe(24), expires=self.clock() + SESSION_TTL)
-        return sid
+        return self.open(by_link=True)
 
     # ---- sessions ----
+    def open(self, by_link: bool = False) -> str:
+        self._prune()
+        sid = secrets.token_urlsafe(32)
+        self._sessions[_digest(sid)] = Session(csrf=secrets.token_urlsafe(24), expires=self.clock() + SESSION_TTL, by_link=by_link)
+        return sid
+
+    def close_others(self, sid: str | None) -> None:
+        """After a new password: every device but this one has to log in again."""
+        keep = _digest(sid) if sid else None
+        self._sessions = {k: v for k, v in self._sessions.items() if k == keep}
+
     def session(self, sid: str | None) -> Session | None:
         if not sid or len(sid) > 100:
             return None

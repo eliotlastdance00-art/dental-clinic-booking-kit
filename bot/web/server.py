@@ -16,19 +16,19 @@ from aiohttp import web
 
 from ..admin import forms as F
 from ..admin import lists
-from ..admin.auth import SESSION_TTL, Auth
+from ..admin.auth import Auth
+from ..admin.password import LINK_FILE, PASSWORD_FILE, LoginLink, Password
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve, text
 from ..core.plans import enabled, web_chat_settings
 from ..storage import Storage
 from . import views
+from .access import COOKIE, FORM, OPEN, Access
 from .bookings import REASON_MAX, ActionError, Desk, parse_day
 from .overview import overview
 from .uploads import VIDEO_MAX, check
 
 log = logging.getLogger("dental-bot")
-COOKIE = "adm"
-FORM = web.RequestKey("form", object)   # the parsed POST body, read once by the CSRF check
 ADMIN_CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
              "frame-ancestors 'none'; base-uri 'none'")
 SITE_CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; "
@@ -45,6 +45,8 @@ class AdminApp:
                  db: Storage | None = None, clock: Callable[[], datetime] | None = None, engine=None, send=None,
                  setup=None):
         self.store, self.auth = store, auth
+        folder = store.path.parent            # next to the settings, but never part of them
+        self.access = Access(self, auth, Password(folder / PASSWORD_FILE), LoginLink(folder / LINK_FILE))
         self.setup = setup                    # SetupApp while no Telegram bot is connected
         self.desk = Desk(db, engine, send)    # Bookings page: read-only without the engine (python -m bot web)
         self.db = db                          # the bot's database for the Overview, or None (web-only mode without one)
@@ -90,12 +92,10 @@ class AdminApp:
     async def security(self, request: web.Request, handler):
         is_admin = request.path.startswith("/admin")
         private = is_admin or request.path == "/setup"
-        if is_admin and request.path != "/admin/login":
+        if is_admin and request.path not in OPEN:
             sid = request.cookies.get(COOKIE)
             if not self.auth.session(sid):
-                raw = self.store.load_raw()
-                t, lang = self._t(raw)
-                return self._headers(web.Response(text=views.message_page(t, t("login_expired"), lang), content_type="text/html", status=403), True)
+                return self._headers(self.access.closed(), True)
             if request.method == "POST":
                 data = await request.post()
                 if not self.auth.check_csrf(sid, data.get("csrf")):
@@ -116,18 +116,7 @@ class AdminApp:
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    # ---------- login / logout / undo ----------
-    async def login(self, request: web.Request):
-        sid = self.auth.redeem(request.query.get("t", ""))
-        if not sid:
-            raw = self.store.load_raw()
-            t, lang = self._t(raw)
-            return web.Response(text=views.message_page(t, t("login_expired"), lang), content_type="text/html", status=403)
-        resp = web.HTTPSeeOther("/admin/")
-        resp.set_cookie(COOKIE, sid, max_age=int(SESSION_TTL.total_seconds()), httponly=True, samesite="Strict",
-                        secure=self.secure_cookie, path="/admin")
-        raise resp
-
+    # ---------- logout / undo (login: access.py) ----------
     async def logout(self, request: web.Request):
         self.auth.logout(request.cookies.get(COOKIE))
         resp = web.HTTPSeeOther("/")
@@ -185,6 +174,8 @@ class AdminApp:
         body = views.dashboard(t, data, plan=c["package"], plan_info=c, ads_in_plan=enabled(c, "campaigns"), health=self.health() if self.health else None,
                                versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                                now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
+        if not self.access.password.exists():
+            body = views.password_notice(t) + body
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))
 
     # ---------- bookings ----------
@@ -472,7 +463,7 @@ class AdminApp:
 
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self.security], client_max_size=VIDEO_MAX + 1024 * 1024)
-        app.router.add_get("/admin/login", self.login)
+        self.access.register(app)
         app.router.add_post("/admin/logout", self.logout)
         app.router.add_post("/admin/undo", self.undo)
         app.router.add_get("/admin/", self.dashboard)

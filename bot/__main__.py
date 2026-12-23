@@ -1,7 +1,8 @@
 """Run the doctor's bot:      python -m bot            (+ admin panel and website when WEB_PORT is set or there is no bot token)
 Admin panel only:           python -m bot web        (no Telegram; prints a one-time login link)
 The plan (provider only):   python -m bot plan show  (set, extend, history: see bot/plan_cli.py)
-Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)"""
+Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)
+The doctor's password:      python -m bot password-link   (a one-time link to set it, for a doctor without Telegram)"""
 import asyncio
 import contextlib
 import json
@@ -16,6 +17,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 from . import jobs
+from .admin.password import LINK_FILE, PASSWORD_FILE
 from .channels import Dispatcher
 from .channels.telegram import TelegramChannel
 from .channels.telegram_link import TelegramLink
@@ -56,9 +58,9 @@ class Web:
         from .admin.auth import Auth
         from .admin.store import SettingsStore, data_dir
         from .web.site_builder import build_site
-        self.port = int(os.getenv("WEB_PORT", "8080"))
+        self.port = web_port()
         self.host = os.getenv("WEB_HOST", "127.0.0.1")
-        self.base = os.getenv("ADMIN_BASE_URL", f"http://{self.host}:{self.port}").rstrip("/")
+        self.base = base_url()
         self.site_dir, self.uploads = data_dir() / "site", data_dir() / "uploads"
         self.auth = Auth()
 
@@ -80,7 +82,10 @@ class Web:
         return f"{self.base}/admin/login?t={self.auth.new_link_token()}"
 
     def login_text(self) -> str:
-        return f"Open the admin panel (works once, 15 minutes):\n  {self.login_link()}"
+        """How to get in without the bot."""
+        if (self.store.path.parent / PASSWORD_FILE).exists():
+            return f"Log in to the admin panel with the password:\n  {self.base}/admin/"
+        return password_link_text(self.store.path.parent, self.base)
 
     async def start(self) -> None:
         from aiohttp import web
@@ -126,7 +131,7 @@ def web_only() -> None:
 
     async def run() -> None:
         await web.start()
-        print(f"\n{web.login_text()}\nWebsite: {web.base}/\n", flush=True)
+        print(f"\nOpen the admin panel (works once, 15 minutes):\n  {web.login_link()}\nWebsite: {web.base}/\n", flush=True)
         watch = plan_watch(None, web)
         while True:
             await asyncio.sleep(PLAN_CHECK_SECONDS)
@@ -135,6 +140,27 @@ def web_only() -> None:
         asyncio.run(run())
     except KeyboardInterrupt:
         pass
+
+
+def web_port() -> int:
+    return int(os.getenv("WEB_PORT", "").strip() or 8080)
+
+
+def base_url() -> str:
+    """The panel's address for the links the doctor gets."""
+    return os.getenv("ADMIN_BASE_URL", f"http://{os.getenv('WEB_HOST', '127.0.0.1')}:{web_port()}").rstrip("/")
+
+
+def password_link_text(folder: Path, base: str) -> str:
+    from .admin.password import LoginLink
+    token = LoginLink(folder / LINK_FILE).create()
+    return f"Set the password of the admin panel (works once, 24 hours):\n  {base}/admin/new-password?t={token}"
+
+
+def password_link_cli() -> None:
+    """For the provider, who sends the link to the doctor. The running panel reads it from the data folder."""
+    from .admin.store import data_dir
+    print(password_link_text(data_dir(), base_url()))
 
 
 def health_cli() -> None:
@@ -153,6 +179,9 @@ def main() -> None:
     if sys.argv[1:2] == ["plan"]:
         from .plan_cli import main as plan_cli
         sys.exit(plan_cli(sys.argv[2:]))
+    if sys.argv[1:2] == ["password-link"]:
+        password_link_cli()
+        return
     if sys.argv[1:2] == ["web"]:
         web_only()
         return

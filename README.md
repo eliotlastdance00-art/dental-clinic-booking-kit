@@ -171,7 +171,7 @@ tests/                 pytest suite; tests/js: node --test for the website
 
 ## First run: connect the doctor's bot
 
-No token to copy into files. Start the server with `python -m bot`. Without a bot token the website, its chat and the admin panel already work (on `WEB_PORT`, default 8080), and the console shows two private links: one to the setup page and one to the admin panel.
+No token to copy into files. Start the server with `python -m bot`. Without a bot token the website, its chat and the admin panel already work (on `WEB_PORT`, default 8080), and the console shows two private links: one to connect a bot and one to set the password of the admin panel.
 
 1. The doctor creates a bot with @BotFather and pastes the token into the setup page. It is checked with Telegram `getMe` and stored only in `data/secrets.json` (file mode 600).
 2. The server restarts with the bot by itself.
@@ -192,7 +192,8 @@ Nothing waits for Telegram. It connects in the background and is tried again unt
 
 The doctor edits everything from a phone, without touching files. The panel is served by the bot's own process.
 
-- **Login:** send `/admin` to your bot and get a one-time link (15 minutes, single use, no password). Without a bot, or when Telegram cannot be reached at the start, the server console shows such a link.
+- **Login:** with a password on `/admin/`, or send `/admin` to your bot and get a one-time link (15 minutes, single use).
+- **Password:** the doctor sets it on the **Password** page after a login with the bot's link. Without Telegram the provider runs `python -m bot password-link` on the server (as the same user as the bot) and sends the printed link: it works once, for 24 hours, and also replaces a forgotten password. At least 15 characters ([NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/passwords) for a password without a second factor). A change logs out all other devices.
 - **Menu:** grouped pages, always one click away. **Work:** overview, bookings, website chat, ad links. **My website:** profile, contacts, hours, services and prices, photo and video. **Settings:** specialty and look, exchange rates. From 900 px the menu is a side bar; on a phone a sticky bar names the page and has a **Menu** button (works without JavaScript).
 - **Overview:** the first page. **Today:** today's bookings (time, service, the patient's first name) and the next free time. **Waiting for you:** unanswered patient questions with a link to answer them in the bot (`/requests`). **Last 30 days:** website chats, questions, bookings and visits (counted like `/stats`), and chats, bookings and visits per ad link. Plan, status and saved versions (with **Undo**) are small, at the bottom. Every number is read from the bot's database; nothing is estimated. With `python -m bot web` the page uses `DB_PATH` only if that database already exists, and otherwise says that bookings appear once the bot runs.
 - **Bookings:** today and the next 7 days (a date picker and ← / → move by a week). Each booking shows time, service, patient, phone, where the patient came from (Telegram, website chat, ad code) and its status. **Confirm**, **Cancel** (with an optional reason; the patient gets the same message as when the doctor cancels in Telegram, and anyone on the waiting list for that day is told), **Visited** / **No-show** (a no-show is not counted as a visit in `/stats`). Every change is listed under *Recent changes* and can be undone; undoing a cancellation books the time again only if it is still free and tells the patient. With `python -m bot web` the list is read only, because only the running bot can tell patients.
@@ -204,10 +205,11 @@ The doctor edits everything from a phone, without touching files. The panel is s
 - **Unsaved changes:** leaving a page with changes that were not saved asks first (only when something changed; never after Save). After saving, the message shows at the top and next to the Save button, and screen readers announce it; on an error the cursor goes to the first field to fix. Long forms keep the Save bar at the bottom of the screen.
 - **Saving:** every save is checked with the same rules as the bot. Bad input is shown next to the field and never saved. The last 20 versions are kept and **Undo** brings the previous one back.
 - **Live changes:** the bot and the website use new settings right away, without a restart.
-- **Security:** one-time hashed login tokens, `HttpOnly` + `SameSite=Strict` cookie (`Secure` behind https), CSRF tokens, strict Content-Security-Policy, uploads checked by content (photo ≤ 2 MB, video ≤ 30 MB).
+- **Security:** the password is kept as a salted scrypt hash in `data/admin_password.json` (mode 600); 5 wrong tries block an address for 15 minutes, and the bot's link still works then. Behind nginx or Caddy set `WEB_TRUST_PROXY=1`, otherwise all visitors count as one address. Use https on a public address (`ADMIN_BASE_URL=https://...`), so that nobody on the way can read the password. One-time hashed login tokens, `HttpOnly` + `SameSite=Strict` cookie (`Secure` behind https), CSRF tokens, strict Content-Security-Policy, uploads checked by content (photo ≤ 2 MB, video ≤ 30 MB).
 
 ```bash
 WEB_PORT=8080 python -m bot   # bot + website + admin panel
+python -m bot password-link   # a one-time link to set the panel's password, for a doctor without Telegram
 python -m bot web             # website + admin panel only, prints a login link (useful before the bot exists)
 ```
 
