@@ -125,7 +125,7 @@ def test_a_clinic_with_two_languages_offers_two(env):
 
     async def s(client):
         html = await (await client.get("/admin/")).text()
-        assert re.findall(r'name="lang" value="(\w+)"', html) == ["tk", "ru"]
+        assert re.findall(r'name="lang" value="(\w+)"', html) == ["tk", "ru"] * 2      # the header and the phone menu
         r = await client.post("/admin/language", data={"csrf": csrf_in(html), "lang": "en", "back": "/admin/"}, allow_redirects=False)
         assert r.status == 400
     run(env, s)
