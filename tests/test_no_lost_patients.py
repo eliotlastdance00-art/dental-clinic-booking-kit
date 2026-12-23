@@ -232,7 +232,7 @@ class Sent:
 def test_website_questions_and_unfinished_bookings_reach_the_doctor():
     raw = copy.deepcopy(load_clinic())
     raw.pop("features", None)
-    raw["plan"] = "pro"
+    raw["package"] = "standard"
     c = resolve(raw)
     validate(c)
     e = Clock(c, Storage(":memory:"), owners=[OWNER])

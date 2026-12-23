@@ -37,7 +37,7 @@ class Doctor:
 def setup():
     raw = copy.deepcopy(load_clinic())
     raw.pop("features", None)
-    raw["plan"] = "pro"
+    raw["package"] = "standard"
     c = resolve(raw)
     validate(c)
     e = Clock(c, Storage(":memory:"), owners=[OWNER])

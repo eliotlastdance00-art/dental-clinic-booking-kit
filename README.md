@@ -88,7 +88,7 @@ Everything specific to a doctor lives in [`config/clinic.json`](config/clinic.js
 
 | Section | What you set |
 |---|---|
-| `plan`, `features` | `standard`, `pro` or `ultra`, plus optional per-feature switches (see Plans) |
+| `package`, `features` | `basic`, `standard` or `premium`, plus optional per-feature switches (see Plans) |
 | `specialty` | `general`, `orthodontist`, `implantologist`, `pediatric` or `surgeon` (`profession` is `dental` by default; the folder layout leaves room for other professions) |
 | `doctor` | Name, optional title (defaults to the specialty), `practising_since`, `bio`, `education`, `photo`, `video` |
 | `phone`, `address`, `tagline`, `subtitle` | Contact details and headline (translated per language; tagline/subtitle come from the preset if not set) |
@@ -267,15 +267,15 @@ as usual. The public site gets only the codes, never the names.
 
 ## Plans
 
-Each installation has a `plan` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"whatsapp": false}`.
+Each installation has a `package` in the config; it switches features on for both the bot and the website. Single features can be turned on or off with `"features": {"video": false}`.
 
-| | Standard | Pro | Ultra |
+| | Basic | Standard | Premium |
 |---|---|---|---|
-| Website, 3 languages, Telegram booking, reminders, symptom helper, price estimate | ✅ | ✅ | ✅ |
-| Website chat, WhatsApp, waiting list, feedback, stats and export, video, themes, SEO | | ✅ | ✅ |
-| AI assistant, group chats, recall campaigns, marketing tools, Instagram, custom domain, analytics | | | ✅ |
+| Website, 3 languages, Telegram booking, website chat, reminders, symptom helper, price estimate, CSV export | ✅ | ✅ | ✅ |
+| Waiting list, recall, feedback, `/stats`, video | | ✅ | ✅ |
+| AI assistant and Instagram (planned, not built yet) | | | ✅ |
 
-Features marked for later steps (website chat, WhatsApp, AI assistant, marketing ...) are switched by the plan already, so an installation does not need to change when they arrive.
+Settings files from before December 2026 have `"plan"` with the old names. They keep working without a change: `standard` is read as Basic, `pro` as Standard and `ultra` as Premium. New files use `package`.
 
 ## Health check and monitoring
 

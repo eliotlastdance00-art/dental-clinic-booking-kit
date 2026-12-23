@@ -1,6 +1,6 @@
 {
   "demo": true,
-  "plan": "ultra",
+  "package": "premium",
   "profession": "dental",
   "specialty": "orthodontist",
   "doctor": {

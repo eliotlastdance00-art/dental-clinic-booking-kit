@@ -7,19 +7,20 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from bot.admin.store import SettingsStore
 from bot.config import ConfigError, resolve, validate
 from bot.core import Engine, Incoming
 from bot.core.health import Health
-from bot.core.plans import plan_features
+from bot.core.plans import FEATURES, PLANS, RETIRED, package_of, plan_features
 from bot.storage import Storage
 from helpers import general_clinic
 
 BASE = general_clinic()
 
 
-def clinic(plan, **overrides):
+def clinic(package, **overrides):
     raw = {k: v for k, v in BASE.items() if k != "features"}
-    raw["plan"] = plan
+    raw["package"] = package
     if overrides:
         raw["features"] = overrides
     c = resolve(raw)
@@ -43,19 +44,57 @@ def book(db, start, user="1", created=datetime(2030, 1, 1, 8, 0)):
 
 # ---------- plans ----------
 def test_plans_add_features_step_by_step():
-    std, pro, ultra = plan_features("standard"), plan_features("pro"), plan_features("ultra")
-    assert std["telegram"] and std["reminders"] and not std["waitlist"] and not std["ai_assistant"]
-    assert pro["waitlist"] and pro["web_chat"] and pro["whatsapp"] and not pro["ai_assistant"] and not pro["marketing"]
-    assert all(ultra.values())
-    assert {f for f, on in std.items() if on} < {f for f, on in pro.items() if on} < {f for f, on in ultra.items() if on}
+    basic, standard, premium = (plan_features(p) for p in PLANS)
+    assert basic["telegram"] and basic["web_chat"] and basic["reminders"] and basic["export"]
+    assert not basic["waitlist"] and not basic["recall"]
+    assert standard["waitlist"] and standard["recall"] and standard["stats"] and not standard["ai_assistant"]
+    assert all(premium.values())
+    on = [{f for f, x in p.items() if x} for p in (basic, standard, premium)]
+    assert on[0] < on[1] < on[2]
 
 
 def test_single_features_can_be_switched():
-    c = clinic("pro", whatsapp=False, ai_assistant=True)
-    assert c["features"]["whatsapp"] is False and c["features"]["ai_assistant"] is True and c["features"]["waitlist"]
+    c = clinic("standard", video=False, ai_assistant=True)
+    assert c["features"]["video"] is False and c["features"]["ai_assistant"] is True and c["features"]["waitlist"]
 
 
-@pytest.mark.parametrize("raw, msg", [({"plan": "gold"}, "plan must be one of"), ({"features": {"teleport": True}}, "teleport"),
+@pytest.mark.parametrize("raw, expected", [
+    ({"plan": "standard"}, "basic"), ({"plan": "pro"}, "standard"), ({"plan": "ultra"}, "premium"),     # old files
+    ({"package": "basic"}, "basic"), ({"package": "standard"}, "standard"), ({"package": "premium"}, "premium"),
+    ({"package": "standard", "plan": "standard"}, "standard"),                                          # the new key wins
+    ({}, "basic")])
+def test_old_and_new_plan_names(raw, expected):
+    base = {k: v for k, v in BASE.items() if k not in ("features", "package", "plan")}
+    c = resolve({**base, **raw})
+    validate(c)
+    assert package_of(raw) == c["package"] == expected and "plan" not in c
+    assert c["features"] == plan_features(expected)
+    assert resolve(c)["package"] == expected                  # reading twice must not translate twice
+
+
+def test_unknown_old_plan_is_reported():
+    base = {k: v for k, v in BASE.items() if k not in ("features", "package")}
+    with pytest.raises(ConfigError, match="must be one of"):
+        validate(resolve({**base, "plan": "gold"}))
+
+
+def test_old_files_may_still_switch_removed_features():
+    c = clinic("standard", **{f: True for f in RETIRED})
+    assert set(c["features"]) == set(FEATURES)
+
+
+def test_undo_to_an_old_settings_file(tmp_path):
+    base = {k: v for k, v in BASE.items() if k not in ("features", "package")}
+    path = tmp_path / "doctor.json"
+    path.write_text(json.dumps({**base, "plan": "standard"}), encoding="utf-8")
+    store = SettingsStore(path=path)
+    assert store.resolved()["package"] == "basic"
+    store.save({**base, "package": "standard"})
+    assert store.resolved()["package"] == "standard"
+    assert store.undo()["package"] == "basic"                 # the old "standard" is not the new one
+
+
+@pytest.mark.parametrize("raw, msg", [({"package": "gold"}, "must be one of basic, standard, premium"), ({"features": {"teleport": True}}, "teleport"),
                                       ({"features": {"waitlist": "yes"}}, "true/false")])
 def test_bad_plan_settings_are_rejected(raw, msg):
     c = copy.deepcopy(BASE)
@@ -64,12 +103,12 @@ def test_bad_plan_settings_are_rejected(raw, msg):
         validate(c)
 
 
-def test_standard_plan_hides_pro_features_in_the_bot():
+def test_basic_plan_hides_standard_features_in_the_bot():
     db = Storage(":memory:")
     db.set_lang("telegram:5", "en")
     now = datetime(2030, 1, 7, 9, 0)
-    e = At(clinic("standard"), db, owners=[("telegram", "900")], now=now)
-    # a full day offers no waiting list on Standard
+    e = At(clinic("basic"), db, owners=[("telegram", "900")], now=now)
+    # a full day offers no waiting list on Basic
     for i in range(18):
         t = datetime(2030, 1, 8, 9, 0) + timedelta(minutes=30 * i)
         if not (13 <= t.hour < 14):
@@ -78,16 +117,16 @@ def test_standard_plan_hides_pro_features_in_the_bot():
     turn = e.handle(Incoming("telegram", "5", "5", action="day:2030-01-08"))
     assert "wl" not in [b.action for row in turn.replies[0].buttons for b in row]
     assert "not included in your plan" in e.handle(Incoming("telegram", "900", "900", text="/stats")).replies[0].text
-    # no feedback request and no recall on Standard
+    # no feedback request and no recall on Basic
     book(db, datetime(2029, 6, 1, 10, 0), user="7", created=datetime(2029, 5, 1))
     book(db, datetime(2030, 1, 7, 7, 0), user="8")
     assert [o.reply.text for o in e.tick() if "rate" in o.reply.text or "months" in o.reply.text] == []
 
 
-def test_pro_plan_offers_the_waiting_list():
+def test_standard_plan_offers_the_waiting_list():
     db = Storage(":memory:")
     db.set_lang("telegram:5", "en")
-    e = At(clinic("pro"), db, now=datetime(2030, 1, 7, 9, 0))
+    e = At(clinic("standard"), db, now=datetime(2030, 1, 7, 9, 0))
     for i in range(18):
         t = datetime(2030, 1, 8, 9, 0) + timedelta(minutes=30 * i)
         if not (13 <= t.hour < 14):
@@ -100,10 +139,10 @@ def test_pro_plan_offers_the_waiting_list():
 # ---------- health ----------
 def test_health_ok_then_degraded_by_overdue_reminders():
     db = Storage(":memory:")
-    e = At(clinic("pro"), db, now=datetime(2030, 1, 7, 9, 0))
+    e = At(clinic("standard"), db, now=datetime(2030, 1, 7, 9, 0))
     h = Health(e, instance_id="test", jobs_expected=False)
     r = h.report()
-    assert r["status"] == "ok" and r["plan"] == "pro" and "waitlist" in r["features"] and r["instance_id"] == "test"
+    assert r["status"] == "ok" and r["plan"] == "standard" and "waitlist" in r["features"] and r["instance_id"] == "test"
     book(db, datetime(2030, 1, 8, 8, 0))          # its 24 h reminder was due at 08:00 today, it is now 09:00
     r = h.report()
     assert r["status"] == "degraded" and r["overdue_reminders"] == 1
@@ -113,7 +152,7 @@ def test_health_ok_then_degraded_by_overdue_reminders():
 
 def test_health_notices_a_stuck_background_job_and_a_broken_database():
     db = Storage(":memory:")
-    e = At(clinic("pro"), db, now=datetime(2030, 1, 7, 9, 0))
+    e = At(clinic("standard"), db, now=datetime(2030, 1, 7, 9, 0))
     h = Health(e)
     h.started = time.monotonic() - 3600            # running for an hour, the job never ran
     assert "not running" in " ".join(h.report()["problems"])
@@ -123,7 +162,7 @@ def test_health_notices_a_stuck_background_job_and_a_broken_database():
 
 def test_health_http_endpoint_and_heartbeat():
     db = Storage(":memory:")
-    h = Health(At(clinic("pro"), db, now=datetime(2030, 1, 7, 9, 0)), instance_id="dr-test", jobs_expected=False)
+    h = Health(At(clinic("standard"), db, now=datetime(2030, 1, 7, 9, 0)), instance_id="dr-test", jobs_expected=False)
     received = []
 
     async def monitor(reader, writer):           # a stand-in for the central panel

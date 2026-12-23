@@ -26,10 +26,10 @@ class Clock(Engine):
         return datetime(2030, 1, 7, 9, 0)   # Monday 09:00
 
 
-def clinic(plan="pro"):
+def clinic(package="standard", **features):
     raw = copy.deepcopy(load_clinic())
-    raw.pop("features", None)
-    raw["plan"] = plan
+    raw["features"] = features
+    raw["package"] = package
     c = resolve(raw)
     validate(c)
     return c
@@ -46,9 +46,9 @@ class Sent:
         self.out.append(out)
 
 
-def setup(plan="pro", **limits):
+def setup(package="standard", chat_on=True, **limits):
     db = Storage(":memory:")
-    engine = Clock(clinic(plan), db, owners=[("telegram", "900")])
+    engine = Clock(clinic(package, web_chat=chat_on), db, owners=[("telegram", "900")])
     dispatcher = Dispatcher()
     tg = Sent()
     dispatcher.add(tg)
@@ -161,7 +161,7 @@ def test_rate_limit_window_moves():
 
 
 def test_chat_is_off_without_the_feature():
-    _, chat, _ = setup(plan="standard")
+    _, chat, _ = setup(chat_on=False)
     with pytest.raises(ChatError) as e:
         send(chat, {"text": "hi"})
     assert e.value.status == 404
@@ -288,7 +288,7 @@ def test_http_streams_per_visitor_are_limited(server, monkeypatch):
 def test_http_chat_routes_are_off_without_the_feature(tmp_path):
     site = tmp_path / "site"
     site.mkdir()
-    engine, chat, _ = setup(plan="standard")
+    engine, chat, _ = setup(chat_on=False)
     app = AdminApp(SettingsStore(path=tmp_path / "d.json", on_saved=lambda c: None), Auth(), site_dir=site,
                    uploads_dir=tmp_path / "u", chat=chat).app()
 

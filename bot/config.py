@@ -75,9 +75,10 @@ def resolve(raw: dict, fill: bool = True) -> dict:
 
 
 def _resolve(raw: dict) -> dict:
-    from .core.plans import PLANS, resolve_features
+    from .core.plans import PLANS, package_of, resolve_features
     c = dict(raw)
-    plan = c.setdefault("plan", "standard")
+    plan = c["package"] = package_of(c)
+    c.pop("plan", None)      # the old key: everything after this reads "package"
     if plan in PLANS and isinstance(c.get("features", {}), dict):
         c["features"] = resolve_features(plan, c.get("features"))
     if "specialty" not in c:
@@ -228,9 +229,9 @@ def validate(c: dict) -> None:
         _need_langs(s.get("name"), main, f"service {sid}.name")
         _need_langs(s.get("description"), main, f"service {sid}.description")
 
-    from .core.plans import FEATURES, PLANS
-    if c.get("plan", "standard") not in PLANS:
-        raise ConfigError(f"plan must be one of {', '.join(PLANS)}")
+    from .core.plans import FEATURES, PLANS, package_of
+    if package_of(c) not in PLANS:
+        raise ConfigError(f"package (the plan) must be one of {', '.join(PLANS)}")
     feats = c.get("features", {})
     if not isinstance(feats, dict) or any(k not in FEATURES or not isinstance(v, bool) for k, v in feats.items()):
         unknown = [k for k in (feats if isinstance(feats, dict) else {}) if k not in FEATURES]

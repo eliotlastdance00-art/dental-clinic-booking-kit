@@ -62,7 +62,7 @@ def test_login_link_sets_a_strict_cookie_and_works_once(env):
         assert r.status == 303 and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/admin" in cookie
         assert (await client.get(f"/admin/login?t={token}", allow_redirects=False)).status == 403
         r = await client.get("/admin/")
-        assert r.status == 200 and "Ultra" in await r.text() and r.headers["X-Content-Type-Options"] == "nosniff"
+        assert r.status == 200 and "Premium" in await r.text() and r.headers["X-Content-Type-Options"] == "nosniff"
     run(env, s)
 
 
