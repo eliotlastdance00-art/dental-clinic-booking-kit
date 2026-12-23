@@ -27,9 +27,11 @@ for (const lang of langs) {
     const name = `${out}/${lang}-${slug(path)}`;
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(base + path);
+    await page.addStyleTag({ content: ".sticky{position:static!important}" });   // a whole-page picture would show it mid-page
     await page.screenshot({ path: `${name}-1280.png`, fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + path);
+    await page.addStyleTag({ content: ".sticky{position:static!important}" });
     await page.screenshot({ path: `${name}-390-menu-closed.png`, fullPage: true });
     await page.click(".mbar summary");
     await page.screenshot({ path: `${name}-390-menu-open.png` });

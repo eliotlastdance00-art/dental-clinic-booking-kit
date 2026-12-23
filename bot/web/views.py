@@ -102,7 +102,18 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .bk__cancel[open]{flex-basis:100%}.bk__cancel form{margin-top:8px;display:grid;gap:6px;max-width:460px}.bk__cancel label{display:grid;gap:4px}
 .btn--danger{background:var(--danger);color:#fff}.notice{background:#FFF6E0;border:1px solid #EBCF8A;border-radius:var(--r);padding:10px 12px}
 .bk__log li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
-.bk__log li:first-child{border-top:0}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+.bk__log li:first-child{border-top:0}
+.hdays{display:grid;gap:10px;margin-bottom:var(--s)}.hday{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px}
+.hday__name{display:flex;justify-content:space-between;align-items:center;gap:10px}.hday__name .check{margin:0}
+.hday__times{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.hday__label{min-width:6.5em;color:var(--muted);font-size:15px}
+input.hm{width:5.2em;text-align:center;font-variant-numeric:tabular-nums}
+@media(min-width:900px){.hday{grid-template-columns:11em 1fr 1fr;align-items:center}.hday>.err{grid-column:1/-1}}
+.hday:has(.hclosed input:checked) .hday__times{display:none}.hday:has(.hclosed input:checked){background:var(--bg)}
+form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:checked)) .hsame{display:none}
+@media(min-width:900px){form:has(#break_same:checked) .hday{grid-template-columns:11em 1fr}}
+.hsame{margin:8px 0 0}.hoffs{display:grid;gap:10px}.hoff{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;background:#fff;
+border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}.hoff label{display:grid;gap:4px;font-size:15px}.hoff input[type=date]{width:auto}
+.hoff__note{flex:1 1 14em}.hoff--new{border-style:dashed}.hoff .err{flex-basis:100%}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
 # The side menu: group titles without nesting, so every page stays one click away.
@@ -386,19 +397,57 @@ def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str, tabs: str
     return form("/admin/contacts", csrf, body, t, tabs=tabs)
 
 
-def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str) -> str:
-    rows = []
+HM_ATTRS = ' inputmode="numeric" pattern="([01]?[0-9]|2[0-3])[:.]?[0-5][0-9]" maxlength="5" placeholder="hh:mm" autocomplete="off"'
+
+
+def hm_input(name: str, value: str, label: str, errors: Errors, err_key: str | None = None) -> str:
+    """A 24-hour time as a text field: browsers never show AM/PM in it, whatever their locale (the server checks it)."""
+    return (f'<input type="text" class="hm" name="{e(name)}" id="{e(name)}" value="{e(value)}" aria-label="{e(label)}"{HM_ATTRS}'
+            f'{_attr_err(err_key or name, errors)}>')
+
+
+def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str, days_off: list[dict] | None = None) -> str:
+    """Opening hours per day, breaks (one for every day or per day) and days off. Closed days and the per-day break
+    fields are hidden with CSS (:has) only; without it everything stays visible and still works."""
+    same = bool(get("break_same", ""))
+    days = []
     for i, d in enumerate(DAYS):
-        closed = get(f"{d}_closed", "")
-        rows.append(f'<tr><th scope="row">{e(weekdays[i])}</th>'
-                    f'<td><input type="time" name="{d}_open" value="{e(get(f"{d}_open", ""))}" aria-label="{e(weekdays[i])} {e(t("open"))}"{_attr_err(f"{d}_open", errors)}></td>'
-                    f'<td><input type="time" name="{d}_close" value="{e(get(f"{d}_close", ""))}" aria-label="{e(weekdays[i])} {e(t("close"))}"></td>'
-                    f'<td><label class="check"><input type="checkbox" name="{d}_closed"{" checked" if closed else ""}>{e(t("closed_day"))}</label>'
-                    f'{_err(f"{d}_open", errors, t)}</td></tr>')
-    body = (f'<table class="hours"><thead><tr><th></th><th>{e(t("open"))}</th><th>{e(t("close"))}</th><th></th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-            f'<h2>{e(t("break_title"))}</h2><div class="row">'
-            + field(t, "break_start", t("break_start"), get("break_start", ""), errors, kind="time")
-            + field(t, "break_end", t("break_end"), get("break_end", ""), errors, kind="time") + "</div>")
+        closed = bool(get(f"{d}_closed", ""))
+        name = weekdays[i]
+        days.append(
+            f'<div class="hday"><div class="hday__name"><b>{e(name)}</b>'
+            f'<label class="check hclosed"><input type="checkbox" name="{d}_closed"{" checked" if closed else ""}>{e(t("closed_day"))}</label></div>'
+            f'<div class="hday__times"><span class="hday__label">{e(t("hours_label"))}</span>'
+            + hm_input(f"{d}_open", get(f"{d}_open", ""), f"{name} {t('open')}", errors) + '<span aria-hidden="true">–</span>'
+            + hm_input(f"{d}_close", get(f"{d}_close", ""), f"{name} {t('close')}", errors, f"{d}_open") + "</div>"
+            f'<div class="hday__times hbreak"><span class="hday__label">{e(t("break_label"))}</span>'
+            + hm_input(f"{d}_break_start", get(f"{d}_break_start", ""), f"{name} {t('break_title')} {t('break_start')}", errors)
+            + '<span aria-hidden="true">–</span>'
+            + hm_input(f"{d}_break_end", get(f"{d}_break_end", ""), f"{name} {t('break_title')} {t('break_end')}", errors, f"{d}_break_start")
+            + f"</div>{_err(f'{d}_open', errors, t)}{_err(f'{d}_break_start', errors, t)}</div>")
+    same_box = (f'<label class="check"><input type="checkbox" id="break_same" name="break_same"{" checked" if same else ""}>'
+                f'{e(t("break_same"))}</label>'
+                f'<div class="hsame"><div class="hday__times"><span class="hday__label">{e(t("break_label"))}</span>'
+                + hm_input("break_start", get("break_start", ""), f"{t('break_title')} {t('break_start')}", errors)
+                + '<span aria-hidden="true">–</span>'
+                + hm_input("break_end", get("break_end", ""), f"{t('break_title')} {t('break_end')}", errors, "break_start")
+                + f'</div>{_err("break_start", errors, t)}<p class="hint">{e(t("break_same_hint"))}</p></div>')
+    rows = list(days_off or [])
+    offs = []
+    for i, r in enumerate(rows + [{"from": "", "to": "", "note": "", "remove": False}]):
+        new = i == len(rows)
+        offs.append(
+            f'<div class="hoff{" hoff--new" if new else ""}"><label>{e(t("off_from"))}<input type="date" name="off_from" value="{e(r["from"])}"'
+            f'{_attr_err(f"off_{i}", errors)}></label>'
+            f'<label>{e(t("off_to"))}<input type="date" name="off_to" value="{e(r["to"])}"></label>'
+            f'<label class="hoff__note">{e(t("off_note"))}<input type="text" name="off_note" maxlength="80" value="{e(r["note"])}" '
+            f'placeholder="{e(t("off_note_example"))}"></label>'
+            + ("" if new else f'<label class="check"><input type="checkbox" name="off_remove" value="{i}"{" checked" if r.get("remove") else ""}>'
+                              f'{e(t("off_remove"))}</label>')
+            + f'{_err(f"off_{i}", errors, t)}</div>')
+    body = (f'<p class="hint">{e(t("hours_hint"))}</p><div class="hdays">{"".join(days)}</div>'
+            f'<h2>{e(t("break_title"))}</h2>{same_box}'
+            f'<h2>{e(t("days_off"))}</h2><p class="hint">{e(t("days_off_hint"))}</p><div class="hoffs">{"".join(offs)}</div>')
     return form("/admin/hours", csrf, body, t)
 
 

@@ -23,6 +23,15 @@ def is_holiday(clinic: dict, day: date) -> bool:
     return holiday_on(clinic, day) is not None
 
 
+def breaks_for(clinic: dict, day: date) -> list[list[str]]:
+    """Breaks on `day`: breaks_by_day[weekday] when the admin panel set breaks per day (an empty list = no break that
+    day), otherwise the old one-for-all `breaks`, so configs from before per-day breaks keep working."""
+    by_day = clinic.get("breaks_by_day")
+    if isinstance(by_day, dict) and DAYS[day.weekday()] in by_day:
+        return by_day[DAYS[day.weekday()]] or []
+    return clinic.get("breaks", [])
+
+
 def opening_window(clinic: dict, day: date) -> tuple[datetime, datetime] | None:
     hours = clinic["hours"][DAYS[day.weekday()]]
     if not hours or is_holiday(clinic, day):
@@ -42,7 +51,7 @@ def candidate_starts(clinic: dict, day: date, duration: int) -> list[datetime]:
     open_, close = window
     step = timedelta(minutes=clinic["booking"]["slot_minutes"])
     length = timedelta(minutes=duration)
-    breaks = [(_at(day, a), _at(day, b)) for a, b in clinic.get("breaks", [])]
+    breaks = [(_at(day, a), _at(day, b)) for a, b in breaks_for(clinic, day)]
     out, t = [], open_
     while t + length <= close:
         if not any(_overlaps(t, t + length, bs, be) for bs, be in breaks):

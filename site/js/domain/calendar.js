@@ -20,7 +20,25 @@ export function clinicNow(timeZone, instant) {
   }
 }
 
-/** { "YYYY-MM-DD": { id, name, moved? } } for the given years (plus neighbours, for Sunday transfers at year edges). */
+/** The doctor's own days off (config days_off, set in the admin panel): never moved, never moving anything. */
+function ownDaysOff(clinic) {
+  const out = {};
+  for (const r of clinic.days_off || []) {
+    const [y, m, d] = r.from.split("-").map(Number);
+    const last = r.to || r.from;
+    for (let day = new Date(y, m - 1, d); iso(day) <= last; day = addDays(day, 1)) out[iso(day)] = { id: "day_off", name: null, off: true };
+  }
+  return out;
+}
+
+/** Breaks on a day: breaks_by_day[weekday] when set per day (an empty list = no break), else the one-for-all breaks. */
+export function breaksFor(clinic, day) {
+  const byDay = clinic.breaks_by_day, key = DAYS[weekdayIndex(day)];
+  if (byDay && Object.prototype.hasOwnProperty.call(byDay, key)) return byDay[key] || [];
+  return clinic.breaks || [];
+}
+
+/** { "YYYY-MM-DD": { id, name, moved?, off? } } for the given years (plus neighbours, for Sunday transfers at year edges). */
 export function closedDays(clinic, fromYear, toYear) {
   const days = {};
   for (let y = fromYear - 1; y <= toYear + 1; y++) {
@@ -45,7 +63,7 @@ export function closedDays(clinic, fromYear, toYear) {
     }
     Object.assign(days, extra);
   }
-  return days;
+  return { ...ownDaysOff(clinic), ...days };        // a public holiday on the same date keeps its name
 }
 
 function dayInfo(clinic, day, closed) {
@@ -67,7 +85,7 @@ function effectiveClose(open, close, breaks) {
 export function openStatus(clinic, now) {
   const closed = closedDays(clinic, now.day.getFullYear(), now.day.getFullYear() + 1);
   const today = dayInfo(clinic, now.day, closed);
-  const breaks = clinic.breaks || [];
+  const breaks = breaksFor(clinic, now.day);
   if (today.hours) {
     const open = toMin(today.hours[0]);
     const close = effectiveClose(open, toMin(today.hours[1]), breaks);
