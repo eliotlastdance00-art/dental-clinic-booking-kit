@@ -15,6 +15,7 @@ from aiohttp import web
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bot.admin.auth import Auth  # noqa: E402
 from bot.admin.store import SettingsStore  # noqa: E402
+from bot.core import Engine  # noqa: E402
 from bot.storage import Storage  # noqa: E402
 from bot.web.server import AdminApp  # noqa: E402
 
@@ -34,6 +35,15 @@ def demo_db(path: Path, timezone: str) -> Storage:
     book(day.replace(hour=9), "Aýna Demo")
     book(day.replace(hour=11, minute=30), "Merdan Demo", campaign="insta")
     book(day.replace(hour=15), "Jeren Demo", service="diagnostics", minutes=60)
+    tomorrow = day + timedelta(days=1)
+    book(tomorrow.replace(hour=10), "Batyr Demo", campaign="flyer")
+    book(tomorrow.replace(hour=12), "Ogulgerek Demo")
+    book(tomorrow.replace(hour=16), "Anna Demo", service="diagnostics", minutes=60)
+    rows = db.appointments_between(tomorrow, tomorrow + timedelta(days=1))
+    db.confirm_by_owner(rows[0]["id"], now)                                  # a confirmed one, logged so Undo shows
+    db.log_change(rows[0]["id"], "confirm", {"confirmed": 0}, now - timedelta(minutes=20))
+    db.cancel_by_owner(rows[1]["id"], now)                                   # a cancelled one, with its reason
+    db.log_change(rows[1]["id"], "cancel", {"status": "booked"}, now - timedelta(minutes=5), "The doctor is at a conference")
     for i in range(1, 12):
         book(day - timedelta(days=2 * i) + timedelta(hours=10), f"Demo {i}", campaign="insta" if i % 3 == 0 else None)
     db.add_request(user_key="demo-q1", channel="webchat", chat_key="demo-q1", lang="en", kind="question",
@@ -60,8 +70,9 @@ def main(link_file: str) -> None:
     store.save(raw)
     auth = Auth()
     Path(link_file).write_text(f"http://127.0.0.1:{PORT}/admin/login?t={auth.new_link_token()}\n", encoding="utf-8")
-    app = AdminApp(store, auth, site_dir=tmp / "site", uploads_dir=tmp / "uploads",
-                   db=demo_db(tmp / "demo.db", store.resolved()["timezone"])).app()
+    db = demo_db(tmp / "demo.db", store.resolved()["timezone"])
+    engine = Engine(store.resolved(), db, owners=[])          # so the Bookings page shows its buttons; nothing is sent
+    app = AdminApp(store, auth, site_dir=tmp / "site", uploads_dir=tmp / "uploads", db=db, engine=engine).app()
     web.run_app(app, host="127.0.0.1", port=PORT, print=None)
 
 

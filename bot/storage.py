@@ -107,6 +107,15 @@ CREATE TABLE IF NOT EXISTS requests (
     notified   INTEGER NOT NULL DEFAULT 0,
     done_at    TEXT
 );
+CREATE TABLE IF NOT EXISTS booking_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,  -- changes made in the admin panel, so each can be undone
+    appt_id    INTEGER NOT NULL,
+    action     TEXT NOT NULL,              -- 'confirm' | 'cancel' | 'visited' | 'no_show'
+    before     TEXT NOT NULL,              -- JSON: the fields as they were
+    reason     TEXT,
+    at         TEXT NOT NULL,
+    undone_at  TEXT
+);
 CREATE TABLE IF NOT EXISTS outbox (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     channel    TEXT NOT NULL,
@@ -139,7 +148,8 @@ class Storage:
         for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("user_key", "TEXT"), ("channel", "TEXT"), ("chat_key", "TEXT"),
-                         ("phone_key", "TEXT"), ("origin", "TEXT"), ("campaign", "TEXT")]:
+                         ("phone_key", "TEXT"), ("origin", "TEXT"), ("campaign", "TEXT"),
+                         ("attended", "INTEGER")]:     # 1 visited, 0 no-show, NULL not marked (the doctor marks it)
             if col not in have:
                 self.db.execute(f"ALTER TABLE appointments ADD COLUMN {col} {ddl}")
         if "campaign" not in {r["name"] for r in self.db.execute("PRAGMA table_info(requests)")}:
@@ -245,6 +255,68 @@ class Storage:
         if row:
             self.db.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ?", (appt_id,))
         return row
+
+    # ---- the doctor's changes from the admin panel (each one is logged and can be undone) ----
+    def confirm_by_owner(self, appt_id: int, now: datetime) -> sqlite3.Row | None:
+        """The doctor marks a future booking as confirmed (e.g. after a phone call). Returns the row as it was."""
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND status = 'booked' AND confirmed = 0 AND start > ?",
+                              (appt_id, now.strftime(FMT))).fetchone()
+        if row:
+            self.db.execute("UPDATE appointments SET confirmed = 1 WHERE id = ?", (appt_id,))
+        return row
+
+    def mark_attended(self, appt_id: int, attended: bool, now: datetime) -> sqlite3.Row | None:
+        """Visited or no-show, for a booking that has started. Returns the row as it was."""
+        row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND status = 'booked' AND start <= ?",
+                              (appt_id, now.strftime(FMT))).fetchone()
+        if row and row["attended"] != int(attended):
+            self.db.execute("UPDATE appointments SET attended = ? WHERE id = ?", (int(attended), appt_id))
+            return row
+        return None
+
+    def restore_cancelled(self, appt_id: int, now: datetime) -> sqlite3.Row | None:
+        """Undo a cancellation: only for a future time that nobody else has booked since. Atomic like book()."""
+        cur = self.db.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        try:
+            row = cur.execute("SELECT * FROM appointments WHERE id = ? AND status = 'cancelled' AND start > ?",
+                              (appt_id, now.strftime(FMT))).fetchone()
+            if row is None or cur.execute("SELECT 1 FROM appointments WHERE status = 'booked' AND start < ? AND end > ? LIMIT 1",
+                                          (row["end"], row["start"])).fetchone():
+                cur.execute("ROLLBACK")
+                return None
+            cur.execute("UPDATE appointments SET status = 'booked' WHERE id = ?", (appt_id,))
+            cur.execute("COMMIT")
+            return row
+        except Exception:
+            cur.execute("ROLLBACK")
+            raise
+
+    def set_fields(self, appt_id: int, fields: dict) -> None:
+        """Put back fields saved in booking_log.before (cancel is undone with restore_cancelled)."""
+        keep = {k: v for k, v in fields.items() if k in ("confirmed", "attended")}
+        if keep:
+            self.db.execute(f"UPDATE appointments SET {', '.join(f'{k} = ?' for k in keep)} WHERE id = ?", (*keep.values(), appt_id))
+
+    def log_change(self, appt_id: int, action: str, before: dict, now: datetime, reason: str | None = None) -> int:
+        cur = self.db.execute("INSERT INTO booking_log (appt_id, action, before, reason, at) VALUES (?, ?, ?, ?, ?)",
+                              (appt_id, action, json.dumps(before), reason, now.strftime(FMT)))
+        return int(cur.lastrowid)
+
+    def recent_changes(self, limit: int = 10) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT l.*, a.start, a.name, a.service_id FROM booking_log l JOIN appointments a ON a.id = l.appt_id "
+                               "ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
+
+    def get_change(self, log_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM booking_log WHERE id = ?", (log_id,)).fetchone()
+
+    def is_last_change(self, log_id: int, appt_id: int) -> bool:
+        """Only the newest change of a booking can be undone, so undos never cross each other."""
+        row = self.db.execute("SELECT MAX(id) AS m FROM booking_log WHERE appt_id = ? AND undone_at IS NULL", (appt_id,)).fetchone()
+        return row["m"] == log_id
+
+    def mark_undone(self, log_id: int, now: datetime) -> None:
+        self.db.execute("UPDATE booking_log SET undone_at = ? WHERE id = ?", (now.strftime(FMT), log_id))
 
     def secret(self, name: str) -> str:
         """A random key kept in this database, created on first use (e.g. to hash visitors' IP addresses)."""
@@ -371,7 +443,8 @@ class Storage:
     def due_feedback(self, now: datetime, delay_hours: float) -> list[sqlite3.Row]:
         upper = (now - timedelta(hours=delay_hours)).strftime(FMT)
         lower = (now - timedelta(days=3)).strftime(FMT)  # don't ask about old visits (e.g. after downtime)
-        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND feedback_sent = 0 AND end <= ? AND end >= ?",
+        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND feedback_sent = 0 AND end <= ? AND end >= ? "
+                               "AND (attended IS NULL OR attended = 1)",
                                (upper, lower)).fetchall()
 
     def mark_feedback_sent(self, appt_id: int) -> None:
@@ -389,7 +462,8 @@ class Storage:
         if not recall_months:
             return out
         marks = ",".join("?" * len(recall_months))
-        rows = self.db.execute(f"SELECT * FROM appointments WHERE status = 'booked' AND recall_sent = 0 AND end <= ? AND service_id IN ({marks})",
+        rows = self.db.execute(f"SELECT * FROM appointments WHERE status = 'booked' AND recall_sent = 0 AND end <= ? AND service_id IN ({marks}) "
+                               "AND (attended IS NULL OR attended = 1)",
                                (now.strftime(FMT), *recall_months)).fetchall()
         for r in rows:
             due_at = _dt(r["end"]) + timedelta(days=round(30.44 * recall_months[r["service_id"]]))
