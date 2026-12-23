@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from .. import stats as stats_mod
+from .. import usage
 from ..config import text
 from ..slots import earliest_slot
 from ..storage import FMT, Storage
@@ -21,7 +22,8 @@ def first_name(name: str | None) -> str:
 
 def overview(db: Storage | None, c: dict, now: datetime, lang: str) -> dict:
     out = {"has_db": db is not None, "today": [], "next_free": None, "questions": [], "questions_total": 0,
-           "period": {"days": PERIOD_DAYS, "visitors": 0, "questions": 0, "bookings": 0, "visits": 0}, "ads": []}
+           "period": {"days": PERIOD_DAYS, "visitors": 0, "questions": 0, "bookings": 0, "visits": 0}, "ads": [],
+           "usage": usage.report(db, now)}
     if db is None:
         return out
     services = {s["id"]: s for s in c["services"]}

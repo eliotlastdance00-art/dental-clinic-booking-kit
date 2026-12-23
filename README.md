@@ -314,6 +314,7 @@ The report contains:
 - time since the reminder job last ran;
 - overdue reminders;
 - bookings today;
+- use this month and last month: bookings made, website chats, reminders and recall messages sent (counts only, no patient data);
 - recent errors.
 
 ## Oraza and Gurban Bayram dates

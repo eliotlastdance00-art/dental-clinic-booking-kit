@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .. import stats as stats_mod
+from .. import usage
 from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
@@ -588,6 +589,7 @@ class Engine:
         if appt_id is None:
             self.ask_time(ctx, start.date(), note=self.t(lang, "slot_taken"))
             return
+        usage.count(self.db, "bookings", self.now())
         ctx.say(self.t(lang, "booked", service=self.svc_name(svc["id"], lang), doctor=self.doctor_name(lang),
                        date=self.tr.date(lang, start.date()), time=st["time"]), self.back_to_menu(lang))
         self.to_owners(ctx, "owner_new", [[Button(self.t(self.owner_lang, "owner_cancel_button"), f"ocx:{appt_id}")]],
@@ -1069,6 +1071,7 @@ class Engine:
                 reply = Reply(self.t(lang, "reminder", **args))
             out.append(Outbound(row["channel"], row["chat_key"], reply))
             self.db.mark_reminded(row["id"], h)
+            usage.count(self.db, "reminders", now)
 
         fb = self.c.get("feedback", {})
         if fb.get("enabled") and self.has("feedback"):
@@ -1085,6 +1088,7 @@ class Engine:
                 self.t(lang, "recall", months=recall[row["service_id"]], service=self.svc_name(row["service_id"], lang)),
                 [[Button(self.t(lang, "recall_btn"), f"book_svc:{row['service_id']}")]])))
             self.db.mark_recall_sent(row["id"])
+            usage.count(self.db, "recalls", now)
         out.extend(self.check_requests(now))
         out.extend(self.plan_notice(now))
         return out

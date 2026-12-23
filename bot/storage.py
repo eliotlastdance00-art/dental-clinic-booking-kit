@@ -116,6 +116,12 @@ CREATE TABLE IF NOT EXISTS booking_log (
     at         TEXT NOT NULL,
     undone_at  TEXT
 );
+CREATE TABLE IF NOT EXISTS usage (
+    month      TEXT NOT NULL,              -- YYYY-MM at the clinic
+    kind       TEXT NOT NULL,              -- see bot/usage.py
+    n          INTEGER NOT NULL,
+    PRIMARY KEY (month, kind)
+);
 CREATE TABLE IF NOT EXISTS outbox (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     channel    TEXT NOT NULL,
@@ -334,6 +340,16 @@ class Storage:
 
     def set_note(self, key: str, value: str) -> None:
         self.db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+    # ---- monthly counts (bot/usage.py) ----
+    def usage_add(self, month: str, kind: str) -> None:
+        self.db.execute("INSERT INTO usage (month, kind, n) VALUES (?, ?, 1) ON CONFLICT(month, kind) DO UPDATE SET n = n + 1", (month, kind))
+
+    def usage_of(self, month: str) -> dict[str, int]:
+        return {r["kind"]: r["n"] for r in self.db.execute("SELECT kind, n FROM usage WHERE month = ?", (month,))}
+
+    def usage_first_month(self) -> str | None:
+        return self.db.execute("SELECT MIN(month) FROM usage").fetchone()[0]
 
     def upcoming_for_user(self, user_key: str, now: datetime) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? "

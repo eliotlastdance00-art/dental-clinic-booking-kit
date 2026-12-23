@@ -367,6 +367,15 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
         else:
             last += f'<p class="ov__empty">{e(t("ov_no_ads"))} <a href="/admin/campaigns">{e(t("ov_make_ad"))}</a></p>'
     sec_last = (f'<section class="card ov" aria-labelledby="ov-last"><h2 id="ov-last">{e(t("ov_last").replace("{n}", str(p["days"])))}</h2>{last}</section>')
+    # ---- the plan's use, month by month ----
+    use = data.get("usage")
+    if use and (use["previous"] or any(use["current"].values())):      # nothing counted yet: no empty table
+        old, months = use["previous"] or {}, [f"{m[5:]}.{m[:4]}" for m in (use["month"], use["previous_month"])]
+        rows = "".join(f'<tr><th scope="row">{e(t("use_" + k))}</th><td>{n}</td><td>{old.get(k, "—")}</td></tr>' for k, n in use["current"].items())
+        sec_last += (f'<section class="card ov" aria-labelledby="ov-use"><h2 id="ov-use">{e(t("use_title"))}</h2><div class="ov__scroll">'
+                     f'<table class="ov__table"><thead><tr><th scope="col"></th>'
+                     + "".join(f'<th scope="col">{m}</th>' for m in months)
+                     + f'</tr></thead><tbody>{rows}</tbody></table></div><p class="hint">{e(t("use_hint"))}</p></section>')
     # ---- plan and versions, small ----
     facts = [(t("plan_label"), plan.capitalize())]
     info = plan_info or {}
