@@ -234,3 +234,84 @@ def test_new_service_without_a_description_is_marked_in_the_form():
     form = SimpleForm({"service_id": ["new"], "price": ["10"], "duration": ["30"], "name_en": ["New"], "desc_en": [""]})
     _, errors = apply_services(raw, [], form)
     assert errors == {"desc_0": "main_required"}
+
+
+# ---------- removing a service that other settings use (review on #64) ----------
+def test_removing_a_service_takes_it_out_of_symptoms_and_ad_links(tmp_path):
+    from datetime import datetime, timedelta
+    from bot.storage import Storage
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("x", encoding="utf-8")
+    built = tmp_path / "public"
+    store = SettingsStore(path=tmp_path / "doctor.json", on_saved=lambda c: build_site(built, c))
+    raw = store.load_raw()
+    raw["campaigns"] = [{"code": "insta", "name": "Instagram", "service": "consult"}, {"code": "flyer", "name": "Flyer"}]
+    store.save(raw)
+    before = store.resolved()
+    assert before["services"][0]["id"] == "consult"
+    using = [s["id"] for s in before["symptoms"] if "consult" in s["services"]]
+    assert using                                                     # the specialty's symptom helper uses it
+    db = Storage(":memory:")
+    now = datetime(2030, 1, 7, 9, 0)
+    for h in (10, 11):
+        db.book(user_key=f"u{h}", channel="telegram", chat_key="1", lang="en", service_id="consult", start=now + timedelta(hours=h),
+                end=now + timedelta(hours=h, minutes=30), name="Demo", phone="+99360000000", now=now)
+    auth = Auth()
+    app = lambda: AdminApp(store, auth, site_dir=site, uploads_dir=tmp_path / "u", db=db, clock=lambda: now).app()  # noqa: E731
+
+    async def go():
+        async with TestClient(TestServer(app()), cookie_jar=CookieJar(unsafe=True)) as c:
+            await c.get(f"/admin/login?t={auth.new_link_token()}", allow_redirects=False)
+            r = await post_op(c, "/admin/services", "remove:0")
+            page = await (await c.get(r.headers["Location"])).text()
+            csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+            u = await c.post("/admin/undo", data={"csrf": csrf, "back": "/admin/services"}, allow_redirects=False)
+            return r, page, u
+    r, page, u = asyncio.run(go())
+    loc = r.headers["Location"]
+    assert r.status == 303 and loc.startswith("/admin/services?removed=1")
+    assert f"&sym={len(using)}" in loc and "&ads=1" in loc and "&booked=2" in loc
+    assert f"symptom helper on the site ({len(using)} symptoms changed)" in page
+    assert "Ad links that opened it now open the main menu (1)" in page and "stay booked (2)" in page
+    assert 'class="undo-bar" method="post" action="/admin/undo" role="status"' in page
+    # undo brings the service, the symptoms (back to the specialty's) and the ad link's service back
+    assert u.status == 303
+    again = store.resolved()
+    assert [s["id"] for s in again["services"]] == [s["id"] for s in before["services"]]
+    assert again["symptoms"] == before["symptoms"] and again["campaigns"][0]["service"] == "consult"
+
+
+def test_removal_keeps_every_symptom_valid_and_drops_empty_ones():
+    from bot.admin.forms import apply_services, removal_effects
+    from bot.config import ROOT, resolve, validate
+    raw = json.loads((ROOT / "config" / "clinic.json").read_text(encoding="utf-8"))
+    before = resolve(json.loads(json.dumps(raw)))
+    keep = [s for s in before["services"] if s["id"] != "consult"]
+    langs = raw["languages"]
+    form = SimpleForm({"service_id": [s["id"] for s in keep], "price": [str(s["price"]) for s in keep],
+                       "duration": [str(s["duration"]) for s in keep],
+                       **{f"name_{x}": [s["name"].get(x, "") for s in keep] for x in langs},
+                       **{f"desc_{x}": [s.get("description", {}).get(x, "") for s in keep] for x in langs}})
+    new, errors = apply_services(raw, before["services"], form, before["symptoms"])
+    assert not errors
+    validate(resolve(new))                                           # the save would pass
+    assert all("consult" not in s["services"] and s["services"] for s in new["symptoms"])
+    only = [s["id"] for s in before["symptoms"] if s["services"] == ["consult"]]
+    assert not {s["id"] for s in new["symptoms"]} & set(only)
+    fx = removal_effects(before, new)
+    assert fx["ids"] == ["consult"] and fx["symptoms"] == sum("consult" in s["services"] for s in before["symptoms"])
+    # nothing removed: the symptom helper stays the specialty's (no copy pinned into the settings)
+    new2, _ = apply_services(raw, before["services"], SimpleForm({
+        "service_id": [s["id"] for s in before["services"]], "price": [str(s["price"]) for s in before["services"]],
+        "duration": [str(s["duration"]) for s in before["services"]],
+        **{f"name_{x}": [s["name"].get(x, "") for s in before["services"]] for x in langs},
+        **{f"desc_{x}": [s.get("description", {}).get(x, "") for s in before["services"]] for x in langs}}), before["symptoms"])
+    assert "symptoms" not in new2
+
+
+def test_restoring_the_specialty_services_also_restores_its_symptoms():
+    from bot.admin.forms import apply_services
+    raw = {"languages": ["en"], "services": [{"id": "x"}], "symptoms": [{"id": "s", "services": ["x"]}]}
+    new, errors = apply_services(raw, [], SimpleForm({"reset": "1"}))
+    assert not errors and "services" not in new and "symptoms" not in new

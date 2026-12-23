@@ -468,7 +468,10 @@
     "svc_add": "Add service",
     "edu_add": "Add education",
     "edu_new": "New entry",
-    "edu_none": "No education added yet."
+    "edu_none": "No education added yet.",
+    "list_removed_sym": "It is also out of the symptom helper on the site ({n} symptoms changed).",
+    "list_removed_ads": "Ad links that opened it now open the main menu ({n}).",
+    "list_removed_booked": "Future bookings for it stay booked ({n}); the Bookings page still shows them."
   },
   "setup": {
     "title": "Connect your Telegram bot",
