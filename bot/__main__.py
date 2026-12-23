@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 from telegram.ext import Application
@@ -88,6 +89,7 @@ class Web:
         self.store = SettingsStore(on_saved=on_saved)
         self.health = health
         self.chat = chat
+        self.db = engine.db if engine else _existing_db()      # the Overview page reads it; web-only mode never creates one
         self._build = lambda: build_site(self.site_dir, self.store.resolved(), self.uploads, chat=chat is not None)
 
     def login_link(self) -> str:
@@ -100,11 +102,23 @@ class Web:
         await asyncio.get_running_loop().run_in_executor(None, self._build)
         app = AdminApp(self.store, self.auth, site_dir=self.site_dir, uploads_dir=self.uploads,
                        health=self.health.report if self.health else None, secure_cookie=self.base.startswith("https://"),
-                       chat=self.chat).app()
+                       chat=self.chat, db=self.db).app()
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, self.host, self.port).start()
         log.info("Website and admin panel on %s", self.base)
+
+
+def _existing_db():
+    """Web-only mode (`python -m bot web`): open the bot's database only if it already exists, so the Overview can show it."""
+    path = Path(os.getenv("DB_PATH", ROOT / "data" / "clinic.db"))
+    if not path.is_file():
+        return None
+    try:
+        return Storage(path)
+    except Exception:            # a broken or foreign file must not stop the admin panel
+        log.exception("Could not open %s; the Overview shows no bookings", path)
+        return None
 
 
 def web_only() -> None:

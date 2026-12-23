@@ -1,4 +1,5 @@
-// Screenshots of the admin panel for pull requests: 1280 px (side menu) and 390 px (menu closed and open), in every
+// Screenshots of the admin panel for pull requests: 1280 px (side menu) and 390 px (menu closed and open; whole page
+// except the open menu), in every
 // panel language, plus 1280 px at 200 % zoom. Runs in CI (.github/workflows/admin-screenshots.yml), where Playwright
 // can install Chromium. Usage: node scripts/admin_screenshots.mjs <login-link-file> <out-dir> [page,page,...]
 import { mkdirSync, readFileSync } from "node:fs";
@@ -26,10 +27,10 @@ for (const lang of langs) {
     const name = `${out}/${lang}-${slug(path)}`;
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(base + path);
-    await page.screenshot({ path: `${name}-1280.png` });
+    await page.screenshot({ path: `${name}-1280.png`, fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + path);
-    await page.screenshot({ path: `${name}-390-menu-closed.png` });
+    await page.screenshot({ path: `${name}-390-menu-closed.png`, fullPage: true });
     await page.click(".mbar summary");
     await page.screenshot({ path: `${name}-390-menu-open.png` });
   }
