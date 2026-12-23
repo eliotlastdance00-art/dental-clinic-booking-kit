@@ -173,7 +173,7 @@ def test_view_rows_forms_and_cancel_without_javascript(world):
     desk = world["desk"]
     html = views.bookings(T, desk.days(world["c"], "en", NOW.date(), NOW), desk.changes(world["c"], "en"), first=NOW.date(),
                           today=NOW.date(), csrf="tok", weekdays=WEEKDAYS, has_db=True, can_edit=True, reason_max=200)
-    assert len(re.findall(r'<section class="card bk__day">', html)) == 8
+    assert len(re.findall(r'<section class="card bk__day[ "]', html)) == 8
     assert "Tu 22.12 · bk_today_word" in html and "bk_none" in html
     soon = re.search(rf'<li class="bk bk--not_confirmed" id="b{world["ids"]["soon"]}">.*?</li>', html, re.S).group(0)
     assert "15:00–15:30" in soon and "ov_ch_webchat · bk_ad <b>insta</b>" in soon and 'href="tel:+99360000000"' in soon

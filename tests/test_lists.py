@@ -108,7 +108,7 @@ def fields(html):
 
 async def post_op(c, page_path, op, change=None):
     html = await (await c.get(page_path)).text()
-    form = re.search(r'<form method="post" action="' + page_path + r'">.*?</form>', html, re.S).group(0)
+    form = re.search(r'<form method="post" action="' + page_path + r'" data-dirty>.*?</form>', html, re.S).group(0)
     data = [(k, v) for k, v in fields(form)]
     if change:
         data = change(data)

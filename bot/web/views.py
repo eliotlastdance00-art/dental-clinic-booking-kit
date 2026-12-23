@@ -63,7 +63,7 @@ h1{font-size:26px;margin:8px 0 16px}h2{font-size:19px;margin:24px 0 8px}
 .flash--ok{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}
 .field{display:grid;gap:4px;margin-bottom:14px}.field label,.legend{font-weight:600;font-size:15px}
 .hint{color:var(--muted);font-size:14px}.err{color:var(--danger);font-size:14px;font-weight:600}
-input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],select,textarea{width:100%;min-height:44px;padding:8px 10px;
+input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],input[type=date],input[type=file],select,textarea{width:100%;min-height:44px;padding:8px 10px;
 border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:84px}
 [aria-invalid=true]{border-color:var(--danger);border-width:2px}
 .langs{display:grid;gap:8px}.langs .lang{display:grid;grid-template-columns:2.5em 1fr;gap:8px;align-items:start}.lang span{padding-top:10px;color:var(--muted);font-weight:600}
@@ -72,7 +72,9 @@ border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;c
 font:600 17px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--primary{background:var(--primary);color:#fff}.btn--secondary{background:#fff;color:var(--ink);border-color:var(--control)}
 .btn--small{min-height:44px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
-.sticky{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line)}
+.sticky{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;
+gap:8px 14px;align-items:center}.card .sticky{position:static;background:transparent;padding-bottom:0}.save-note{font-weight:600;font-size:15px}
+.save-note--ok{color:var(--ok)}.save-note--error{color:var(--danger)}
 details.item{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px}
 details.item>summary{display:flex;gap:12px;padding:12px var(--s);cursor:pointer;min-height:48px;align-items:center;list-style:none}
 details.item>summary::-webkit-details-marker{display:none}.item__name{flex:1;font-weight:600;overflow-wrap:anywhere}
@@ -99,7 +101,7 @@ transform:rotate(45deg);margin:-4px 4px 0 2px;flex:none;transition:transform .15
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
 .ov__foot form{margin:0}
 .bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:var(--s)}.bk__pick{display:flex;gap:6px;align-items:center;font-size:15px}
-.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
+.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__day--empty{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:10px var(--s);margin-bottom:8px}.bk__day--empty h2{margin:0;font-size:17px}.bk__day--empty p{margin:0}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
 .bk{padding:10px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:4px 0}.bk .actions{margin-top:6px}.bk form{margin:0}
 .bk__head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
 .st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--ink)}
@@ -183,11 +185,14 @@ def tri(t, prefix: str, label: str, langs: list[str], get: Get, errors: Errors, 
             f'<div class="langs">{"".join(rows)}</div>{f"<span class=hint>{e(hint)}</span>" if hint else ""}</fieldset>')
 
 
+SAVE_NOTE = "<!--save-note-->"      # layout() puts the page's saved / error message here too, next to the Save button
+
+
 def form(action: str, csrf: str, body: str, t, multipart: bool = False, submit: str | None = None, tabs: str = "") -> str:
     enc = ' enctype="multipart/form-data"' if multipart else ""
-    return (f'<form method="post" action="{e(action)}"{enc}><input type="hidden" name="csrf" value="{e(csrf)}">'
+    return (f'<form method="post" action="{e(action)}"{enc} data-dirty><input type="hidden" name="csrf" value="{e(csrf)}">'
             f'<button type="submit" class="vh" tabindex="-1" aria-hidden="true">{e(submit or t("save"))}</button>{tabs}{body}'
-            f'<div class="sticky"><button class="btn btn--primary" type="submit">{e(submit or t("save"))}</button></div></form>')
+            f'<div class="sticky"><button class="btn btn--primary" type="submit">{e(submit or t("save"))}</button>{SAVE_NOTE}</div></form>')
 
 
 def lang_tabs(t, langs: list[str], main: str, empty: dict[str, int], active: str | None = None) -> str:
@@ -211,16 +216,32 @@ def lang_tabs(t, langs: list[str], main: str, empty: dict[str, int], active: str
             f'<p class="hint">{e(t("lang_hint").replace("{main}", main.upper()))}</p></div>')
 
 
+def flash_message(flash: tuple[str, str] | None, body: str) -> tuple[str, str]:
+    """The saved / error message at the top of the page (announced: role=status for "saved", role=alert for errors) and,
+    silently, next to the Save button. On an error the first invalid field gets autofocus, so the cursor is there
+    without any script."""
+    body = body.replace(SAVE_NOTE, "", 1) if not flash else body
+    if not flash:
+        return "", body
+    kind, text_ = flash
+    role = "alert" if kind == "error" else "status"
+    top = f'<div class="flash flash--{e(kind)}" role="{role}" id="flash">{e(text_)}</div>'
+    body = body.replace(SAVE_NOTE, f'<span class="save-note save-note--{e(kind)}" aria-hidden="true">{e(text_)}</span>', 1)
+    if kind == "error":
+        body = body.replace(' aria-invalid="true"', ' aria-invalid="true" autofocus', 1)
+    return top, body
+
+
 def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en",
            langs: list[tuple[str, str]] | None = None) -> str:
     """Header (doctor, panel language, site, log out), the grouped menu (side bar from 900 px, a sticky "Menu" bar
     below that, which opens without JavaScript), and the page."""
-    msg = f'<div class="flash flash--{flash[0]}" role="status">{e(flash[1])}</div>' if flash else ""
+    msg, body = flash_message(flash, body)
     here = e(t("nav_" + active))
     switch = lang_switch(t, langs=langs or [], current=lang, here=href(active), csrf=csrf)
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style>
-<script src="/admin/admin.js" defer></script></head><body>
+<script src="/admin/admin.js" defer></script><script src="/admin/dirty.js" defer></script></head><body>
 <header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span><div class="top__tools">{switch}
 <a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>
 <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div></div></header>
@@ -337,7 +358,7 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
         label = _day(day, weekdays) + (f' · {t("bk_today_word")}' if day == today else "")
         head = f'<h2>{e(label)}' + (f' <span class="st st--cancelled">{e(t("bk_closed_day"))}</span>' if d["closed"] else "") + "</h2>"
         if not d["items"]:
-            out.append(f'<section class="card bk__day">{head}<p class="hint">{e(t("bk_none"))}</p></section>')
+            out.append(f'<section class="card bk__day bk__day--empty">{head}<p class="hint">{e(t("bk_none"))}</p></section>')
             continue
         items = []
         for r in d["items"]:
