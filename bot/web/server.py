@@ -179,7 +179,7 @@ class AdminApp:
             log.exception("Overview data failed")
             data = overview(None, c, now, lang)
         weekdays = self._weekdays(lang)
-        body = views.dashboard(t, data, plan=c["package"], plan_until=c.get("package_until"), health=self.health() if self.health else None,
+        body = views.dashboard(t, data, plan=c["package"], plan_info=c, ads_in_plan=enabled(c, "campaigns"), health=self.health() if self.health else None,
                                versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                                now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))
@@ -325,10 +325,11 @@ class AdminApp:
             body = views.chat(t, langs, get, errors, csrf, in_plan=enabled(c, "web_chat"), tabs=tabs(values))
         elif name == "campaigns":
             body = views.campaigns(t, self.campaign_rows(request, c, lang), [(s["id"], text(s["name"], lang)) for s in c["services"]],
-                                   get, errors, csrf)
+                                   get, errors, csrf, in_plan=enabled(c, "campaigns"))
         elif name == "media":
             doc = raw.get("doctor", {})
-            body = views.media(t, photo=doc.get("photo") or None, video=doc.get("video") or None, errors=errors, csrf=csrf)
+            body = views.media(t, photo=doc.get("photo") or None, video=doc.get("video") or None, errors=errors, csrf=csrf,
+                               video_in_plan=enabled(c, "video"))
         else:
             raise web.HTTPNotFound()
         if errors and not flash:
@@ -401,6 +402,8 @@ class AdminApp:
         elif name == "chat":
             new, errors = F.apply_chat(raw, data)
         elif name == "campaigns":
+            if not data.get("remove") and not self._in_plan(raw, "campaigns"):      # removing is always possible
+                return self._render(request, name, raw, data, {}, status=403)
             new, errors = F.apply_campaigns(raw, data, [s["id"] for s in resolve(dict(raw))["services"]])
         else:
             raise web.HTTPNotFound()
@@ -414,10 +417,15 @@ class AdminApp:
             raise web.HTTPSeeOther(f"/admin/{name}?{after[1:]}")
         raise web.HTTPSeeOther(f"/admin/{name}?saved=1{after}")
 
+    def _in_plan(self, raw: dict, feature: str) -> bool:
+        return enabled(resolve(self.store.with_plan(raw)), feature)
+
     # ---------- uploads ----------
     async def upload(self, request: web.Request):
         kind = request.match_info["kind"]
         raw = self.store.load_raw()
+        if kind == "video" and not self._in_plan(raw, "video"):
+            return self._render(request, "media", raw, F.SimpleForm({}), {}, status=403)
         f = request[FORM].get("file")
         content = f.file.read(VIDEO_MAX + 1) if hasattr(f, "file") else b""
         ext, err = check(kind, content)

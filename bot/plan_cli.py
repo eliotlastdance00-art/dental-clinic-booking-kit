@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import argparse
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .config import ConfigError, load_clinic
-from .core.plans import PLANS
+from .core.plans import GRACE_DAYS, PLANS, plan_state
 from .plan_file import PlanError, PlanFile
 
 
@@ -53,8 +53,10 @@ def parser() -> argparse.ArgumentParser:
 def describe(package: str, until: str | None, today: date) -> str:
     if not until:
         return f"{package.capitalize()}, no end date"
-    left = (date.fromisoformat(until) - today).days
-    when = f"{left} day(s) left" if left > 0 else "last day today" if left == 0 else f"ended {-left} day(s) ago"
+    end = date.fromisoformat(until)
+    left, state = (end - today).days, plan_state(end, today)
+    when = (f"{left} day(s) left" if left > 0 else "last day today" if left == 0
+            else f"ended; everything stays on until {end + timedelta(days=GRACE_DAYS)}" if state == "grace" else "ended; only Basic is on")
     return f"{package.capitalize()} until {until} ({when})"
 
 

@@ -13,9 +13,10 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .config import ROOT, ConfigError
-from .core.plans import FEATURES, PLANS, RETIRED
+from .core.plans import FEATURES, PLANS, RETIRED, plan_state
 from .files import write_json
 
 log = logging.getLogger("dental-bot")
@@ -54,12 +55,24 @@ def _check(data) -> dict:
     if start and until and until < start:
         raise PlanError("the last day is before the first day")
     feats = data.get("features", {})
-    if not isinstance(feats, dict) or any(k not in FEATURES or not isinstance(v, bool) for k, v in feats.items()):
+    if not isinstance(feats, dict) or any(k not in FEATURES.keys() | RETIRED or not isinstance(v, bool) for k, v in feats.items()):
         raise PlanError("features must map known feature names to true/false")
     history = data.get("history", [])
     if not isinstance(history, list) or not all(isinstance(h, dict) for h in history):
         raise PlanError("history must be a list of changes")
     return data
+
+
+def _today(raw: dict) -> date:
+    """Today at the clinic. A missing or wrong time zone is reported by the settings check, not here."""
+    try:
+        return datetime.now(ZoneInfo(raw["timezone"])).date()
+    except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
+        return date.today()
+
+
+def state_of(plan: dict | None, today: date) -> str | None:
+    return plan_state(_day(plan.get("until"), "until"), today) if plan else None
 
 
 def _amount(value: str | None) -> str | None:
@@ -98,13 +111,19 @@ class PlanFile:
     def _read(path: Path) -> dict:
         return _check(json.loads(path.read_text(encoding="utf-8")))
 
-    def apply(self, raw: dict) -> dict:
-        """The settings with the plan from this file. The settings' own plan and feature switches are then ignored."""
+    def apply(self, raw: dict, today: date | None = None) -> dict:
+        """The settings with the plan from this file. The settings' own plan and feature switches are then ignored.
+        After the days of grace Basic remains; only the provider's "off" switches still count."""
         plan = self.load()
         if plan is None:
             return raw
         out = {k: v for k, v in raw.items() if k not in ("plan", "package", "features")}
-        return {**out, "package": plan["package"], "features": dict(plan.get("features", {})), "package_until": plan.get("until")}
+        state = state_of(plan, today or _today(raw))
+        features = plan.get("features", {})
+        if state == "ended":
+            features = {f: on for f, on in features.items() if not on}
+        return {**out, "package": "basic" if state == "ended" else plan["package"], "features": dict(features),
+                "package_paid": plan["package"], "package_until": plan.get("until"), "package_state": state}
 
     # ---------- changes (the provider's command) ----------
     def set(self, package: str, *, now: datetime, months: int | None = None, until: date | None = None, endless: bool = False,
@@ -167,18 +186,22 @@ class PlanFile:
 
 
 class PlanWatch:
-    """Lets a running bot notice a change of the plan file: call check() from time to time."""
+    """Lets a running bot notice a changed plan file, and the day the plan ends: call check() from time to time."""
 
-    def __init__(self, file: PlanFile, on_change: Callable[[], None]):
-        self.file, self.on_change = file, on_change
+    def __init__(self, file: PlanFile, on_change: Callable[[], None], today: Callable[[], date]):
+        self.file, self.on_change, self.today = file, on_change, today
+        self._read_at, self._plan = object(), None          # the file is read again only when it changed
         self.seen = self._stamp()
 
-    def _stamp(self) -> tuple | None:
+    def _stamp(self) -> tuple:
         try:
             st = self.file.path.stat()
+            at = (st.st_mtime_ns, st.st_size, st.st_ino)
         except OSError:
-            return None
-        return st.st_mtime_ns, st.st_size, st.st_ino
+            at = None
+        if at != self._read_at:
+            self._read_at, self._plan = at, self.file.load()
+        return at, state_of(self._plan, self.today())
 
     def check(self) -> bool:
         stamp = self._stamp()
@@ -190,5 +213,5 @@ class PlanWatch:
             log.exception("The changed plan could not be used")
             return False
         self.seen = stamp
-        log.info("The plan file changed; the new plan is active")
+        log.info("The plan changed and is in use now")
         return True

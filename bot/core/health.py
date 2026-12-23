@@ -71,6 +71,7 @@ class Health:
             "version": __version__,
             "plan": package_of(e.c),
             "plan_until": e.c.get("package_until"),
+            "plan_state": e.c.get("package_state", "active"),
             "features": sorted(f for f, on in (e.c.get("features") or {}).items() if on),
             "doctor": e.c.get("name"),
             "uptime_seconds": int(time.monotonic() - self.started),

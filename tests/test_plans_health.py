@@ -45,8 +45,8 @@ def book(db, start, user="1", created=datetime(2030, 1, 1, 8, 0)):
 # ---------- plans ----------
 def test_plans_add_features_step_by_step():
     basic, standard, premium = (plan_features(p) for p in PLANS)
-    assert basic["telegram"] and basic["web_chat"] and basic["reminders"] and basic["export"]
-    assert not basic["waitlist"] and not basic["recall"]
+    assert basic["web_chat"] and basic["export"] and basic["symptom_helper"] and basic["price_estimate"]
+    assert not basic["waitlist"] and not basic["recall"] and not basic["campaigns"]
     assert standard["waitlist"] and standard["recall"] and standard["stats"] and not standard["ai_assistant"]
     assert all(premium.values())
     on = [{f for f, x in p.items() if x} for p in (basic, standard, premium)]

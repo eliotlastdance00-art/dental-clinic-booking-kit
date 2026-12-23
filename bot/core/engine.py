@@ -25,7 +25,7 @@ from ..money import fmt, price_text
 from ..slots import bookable_days, breaks_for, earliest_slot, free_times, opening_window
 from ..storage import FMT, BookingLimit, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
-from .plans import enabled, web_chat_settings
+from .plans import GRACE_DAYS, NOTICE_DAYS, enabled, plan_state, web_chat_settings
 
 log = logging.getLogger("dental-bot")
 
@@ -773,6 +773,8 @@ class Engine:
 
     def campaign_stats(self, booked: dict, chats: dict) -> str:
         """Conversations, bookings and visits per ad campaign: configured ones first, then codes no longer in the config."""
+        if not self.has("campaigns"):
+            return ""
         codes = list(self.campaigns) + sorted((set(booked) | set(chats)) - set(self.campaigns))
         if not codes:
             return ""
@@ -1084,7 +1086,31 @@ class Engine:
                 [[Button(self.t(lang, "recall_btn"), f"book_svc:{row['service_id']}")]])))
             self.db.mark_recall_sent(row["id"])
         out.extend(self.check_requests(now))
+        out.extend(self.plan_notice(now))
         return out
+
+    def plan_notice(self, now: datetime) -> list[Outbound]:
+        """Tell the doctor that the plan is about to end, has ended, or is down to Basic: each step once, by day.
+        After a silence only the newest step is sent, not all the missed ones."""
+        until = self.c.get("package_until")
+        if not until or not self.owners or not 9 <= now.hour < 21:
+            return []
+        end = date.fromisoformat(until)
+        left, state = (end - now.date()).days, plan_state(end, now.date())
+        if state == "active":
+            step = sum(left <= d for d in NOTICE_DAYS)               # 0 = too early, 1 = 14 days, 2 = 7 days, 3 = 1 day
+        else:
+            step = len(NOTICE_DAYS) + (1 if state == "grace" else 2)
+        last_until, _, last_step = self.db.note("plan_notice").partition("|")
+        if step <= (int(last_step) if last_until == until else 0):
+            return []
+        self.db.set_note("plan_notice", f"{until}|{step}")
+        paid = self.c.get("package_paid", "basic")
+        key = {"active": "plan_ends_soon", "grace": "plan_in_grace",
+               "ended": "plan_ended_basic" if paid == "basic" else "plan_ended"}[state]
+        body = self.t(self.owner_lang, key, plan=paid.capitalize(), date=end.strftime("%d.%m.%Y"), days=left,
+                      grace=(end + timedelta(days=GRACE_DAYS)).strftime("%d.%m.%Y"))
+        return [Outbound(ch, chat, Reply(body)) for ch, chat in self.owners]
 
     def morning_summary(self) -> list[Outbound]:
         body = self.t(self.owner_lang, "owner_morning") + "\n\n" + self.day_text(self.now().date())
