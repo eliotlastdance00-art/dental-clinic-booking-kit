@@ -7,12 +7,13 @@ from __future__ import annotations
 import copy
 import json
 import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from ..config import ROOT, ConfigError, resolve, validate
+from ..files import write_json
+from ..plan_file import PlanFile
 
 HISTORY_KEEP = 20
 
@@ -32,25 +33,30 @@ class SettingsStore:
         self.template = Path(template or ROOT / "config" / "clinic.json")
         self.history = self.path.parent / "doctor-history"
         self.on_saved = on_saved
+        self.plan = PlanFile(self.path.parent / "plan.json")      # read only here: the panel never changes the plan
 
     def load_raw(self) -> dict:
         """The doctor's own settings (what the forms edit), before presets are applied."""
         src = self.path if self.path.is_file() else self.template
         return json.loads(src.read_text(encoding="utf-8"))
 
+    def with_plan(self, raw: dict) -> dict:
+        """The settings with the plan from data/plan.json, for reading only: never save the result."""
+        return self.plan.apply(raw)
+
     def resolved(self) -> dict:
-        c = resolve(self.load_raw())
+        c = resolve(self.with_plan(self.load_raw()))
         validate(c)
         return c
 
     def save(self, raw: dict, now: datetime | None = None) -> dict:
         """Validate and write. Returns the resolved config. Raises ConfigError and writes nothing when invalid."""
         candidate = copy.deepcopy(raw)
-        resolved = resolve(candidate)
+        resolved = resolve(self.with_plan(candidate))
         validate(resolved)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._archive(now or datetime.now())     # the very first save archives the template, so it can be undone too
-        self._atomic_write(self.path, candidate)
+        write_json(self.path, candidate)
         if self.on_saved:
             self.on_saved(resolved)
         return resolved
@@ -65,9 +71,9 @@ class SettingsStore:
             raise ConfigError("There is no earlier version to restore.")
         previous = json.loads(versions[0].read_text(encoding="utf-8"))
         versions[0].unlink()
-        resolved = resolve(copy.deepcopy(previous))
+        resolved = resolve(self.with_plan(copy.deepcopy(previous)))
         validate(resolved)
-        self._atomic_write(self.path, previous)
+        write_json(self.path, previous)
         if self.on_saved:
             self.on_saved(resolved)
         return resolved
@@ -79,17 +85,3 @@ class SettingsStore:
         (self.history / name).write_bytes(source.read_bytes())
         for old in self.versions()[HISTORY_KEEP:]:
             old.unlink()
-
-    @staticmethod
-    def _atomic_write(path: Path, data: dict) -> None:
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".doctor-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-                f.write("\n")
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)        # atomic on the same file system: readers see old or new, never half
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise

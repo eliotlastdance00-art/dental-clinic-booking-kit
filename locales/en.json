@@ -266,6 +266,7 @@
     "undo_none": "There is no earlier version.",
     "errors_found": "Please fix the marked fields.",
     "plan_label": "Plan",
+    "plan_until": "Last day of the plan",
     "status_label": "Status",
     "bookings_today": "Bookings today",
     "versions": "Saved versions",

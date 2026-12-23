@@ -1,5 +1,6 @@
 """Run the doctor's bot:      python -m bot            (+ admin panel and website when WEB_PORT is set)
 Admin panel only:           python -m bot web        (no Telegram; prints a one-time login link)
+The plan (provider only):   python -m bot plan show  (set, extend, history: see bot/plan_cli.py)
 Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)"""
 import asyncio
 import json
@@ -16,9 +17,11 @@ from .channels.telegram import TelegramChannel
 from .config import ROOT, ConfigError, load_clinic
 from .core import Engine
 from .core.health import Health
+from .plan_file import PlanFile, PlanWatch
 from .storage import Storage
 
 log = logging.getLogger("dental-bot")
+PLAN_CHECK_SECONDS = 60
 
 
 def build_engine() -> Engine:
@@ -111,6 +114,16 @@ class Web:
         log.info("Website and admin panel on %s", self.base)
 
 
+def plan_watch(engine: Engine | None, web: Web | None) -> PlanWatch:
+    """A plan set with `python -m bot plan` reaches the running bot and website within a minute."""
+    def apply() -> None:
+        if web:
+            web.store.on_saved(web.store.resolved())
+        elif engine:
+            engine.reload(load_clinic())
+    return PlanWatch(PlanFile(), apply)
+
+
 def _existing_db():
     """Web-only mode (`python -m bot web`): open the bot's database only if it already exists, so the Overview can show it."""
     path = Path(os.getenv("DB_PATH", ROOT / "data" / "clinic.db"))
@@ -130,7 +143,10 @@ def web_only() -> None:
     async def run() -> None:
         await web.start()
         print(f"\nOpen the admin panel (works once, 15 minutes):\n  {web.login_link()}\nWebsite: {web.base}/\n", flush=True)
-        await asyncio.Event().wait()
+        watch = plan_watch(None, web)
+        while True:
+            await asyncio.sleep(PLAN_CHECK_SECONDS)
+            await asyncio.to_thread(watch.check)
     try:
         asyncio.run(run())
     except KeyboardInterrupt:
@@ -149,6 +165,9 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     if sys.argv[1:2] == ["health"]:
         health_cli()
+    if sys.argv[1:2] == ["plan"]:
+        from .plan_cli import main as plan_cli
+        sys.exit(plan_cli(sys.argv[2:]))
     if sys.argv[1:2] == ["web"]:
         web_only()
         return
@@ -178,6 +197,13 @@ def main() -> None:
 
     app = Application.builder().token(token).post_init(post_init).build()
     TelegramChannel(engine, dispatcher).register(app)
+
+    if app.job_queue:
+        watch = plan_watch(engine, web)
+
+        async def check_plan(context) -> None:
+            await asyncio.to_thread(watch.check)
+        app.job_queue.run_repeating(check_plan, interval=PLAN_CHECK_SECONDS, first=PLAN_CHECK_SECONDS)
 
     monitor = os.getenv("MONITOR_URL", "").strip()
     if monitor and app.job_queue:
