@@ -353,7 +353,13 @@
     "camp_copy_hint": "Salgynyň meýdançasyna basyň, hemmesini saýlaň we göçüriň.",
     "camp_remove": "Aýyrmak",
     "err_code": "2–16 sany kiçi latyn harpyny ýa-da sany ulanyň.",
-    "err_too_many": "Eýýäm 50 mahabat salgysy bar; ilki birini aýyryň."
+    "err_too_many": "Eýýäm 50 mahabat salgysy bar; ilki birini aýyryň.",
+    "nav_group_work": "Iş",
+    "nav_group_site": "Meniň sahypam",
+    "nav_group_settings": "Sazlamalar",
+    "menu": "Menýu",
+    "menu_label": "Bölümler",
+    "panel_language": "Paneliň dili"
   },
   "setup": {
     "title": "Telegram botuňyzy birikdiriň",

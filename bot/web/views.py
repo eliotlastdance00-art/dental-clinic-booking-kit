@@ -23,13 +23,32 @@ CSS = """
 --control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:12px;--s:16px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
-.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
-.top__row{display:flex;align-items:center;gap:12px;max-width:880px;margin:0 auto;padding:10px var(--s)}
-.top__name{font-weight:700;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nav{display:flex;gap:6px;overflow-x:auto;max-width:880px;margin:0 auto;padding:0 var(--s) 10px;scrollbar-width:none}
-.nav a{flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:15px;white-space:nowrap}
-.nav a[aria-current=page]{background:var(--primary);border-color:var(--primary);color:#fff}
-main{max-width:880px;margin:0 auto;padding:var(--s)}
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top__row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:1200px;margin:0 auto;padding:10px var(--s)}
+.top__name{font-weight:700;margin-right:auto;min-width:0;overflow-wrap:anywhere}
+.top__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.langsw{display:flex;gap:4px;align-items:center;margin:0}.langsw__label{font-size:14px;color:var(--muted);margin-right:2px}
+.langsw button{min-height:40px;min-width:44px;padding:0 10px;border-radius:8px;border:1px solid var(--control);background:#fff;color:var(--ink);font:600 15px system-ui,sans-serif;cursor:pointer}
+.langsw button[aria-current=true]{background:var(--primary);border-color:var(--primary);color:#fff}
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;max-width:1200px;margin:0 auto;padding:0 var(--s)}
+.side{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding:var(--s) 0}
+.nav__title{margin:18px 0 6px 12px;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.nav__title:first-child{margin-top:4px}
+.nav ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:16px}
+.nav a:hover{background:#EEF3F5}.nav a[aria-current=page]{background:var(--primary);color:#fff;font-weight:600}
+.mbar{display:none}
+main{min-width:0;padding:var(--s) 0 calc(var(--s)*2)}
+@media (max-width:899.98px){
+.shell{display:block;padding:0}.side{display:none}main{padding:var(--s)}
+.mbar{display:block;position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.mbar details{margin:0}.mbar summary{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px var(--s);cursor:pointer;list-style:none}
+.mbar summary::-webkit-details-marker{display:none}
+.mbar__here{font-weight:700;margin-right:auto;min-width:0;overflow-wrap:anywhere}
+.mbar__btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;border-radius:8px;border:1px solid var(--control);font-weight:600;background:#fff}
+.mbar details[open] .mbar__btn{background:var(--ink);border-color:var(--ink);color:#fff}
+.mbar .nav{padding:0 var(--s) var(--s);max-height:calc(100vh - 56px);overflow-y:auto;border-top:1px solid var(--line)}
+}
 h1{font-size:26px;margin:8px 0 16px}h2{font-size:19px;margin:24px 0 8px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--s);margin-bottom:var(--s)}
 .flash{padding:12px var(--s);border-radius:var(--r);margin-bottom:var(--s);font-weight:600}
@@ -54,7 +73,38 @@ details.svc>div{padding:0 var(--s) var(--s)}.check{display:flex;gap:8px;align-it
 .stat b{display:block;font-size:22px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
 """
 
-SECTIONS = ["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices", "media", "chat", "campaigns"]
+# The side menu: group titles without nesting, so every page stays one click away.
+NAV_GROUPS = [("nav_group_work", ["dashboard", "chat", "campaigns"]),
+              ("nav_group_site", ["profile", "contacts", "hours", "services", "media"]),
+              ("nav_group_settings", ["appearance", "prices"])]
+SECTIONS = [s for _, items in NAV_GROUPS for s in items]
+MENU_ICON = ('<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16" '
+             'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>')
+
+
+def href(section: str) -> str:
+    return "/admin/" if section == "dashboard" else f"/admin/{section}"
+
+
+def nav(t, active: str, idp: str) -> str:
+    """The grouped menu. `idp` keeps ids unique when the menu appears twice (side bar and phone menu)."""
+    parts = []
+    for key, items in NAV_GROUPS:
+        links = "".join(f'<li><a href="{href(s)}"{" aria-current=page" if s == active else ""}>{e(t("nav_" + s))}</a></li>'
+                        for s in items)
+        parts.append(f'<p class="nav__title" id="{idp}-{key}">{e(t(key))}</p><ul aria-labelledby="{idp}-{key}">{links}</ul>')
+    return f'<nav class="nav" aria-label="{e(t("menu_label"))}">{"".join(parts)}</nav>'
+
+
+def lang_switch(t, *, langs: list[tuple[str, str]], current: str, here: str, csrf: str) -> str:
+    """TK / RU / EN for the panel: a POST form (CSRF) that saves owner_language and comes back to this page."""
+    if len(langs) < 2:
+        return ""
+    buttons = "".join(f'<button type="submit" name="lang" value="{e(code)}" lang="{e(code)}" aria-label="{e(name)}"'
+                      f'{" aria-current=true" if code == current else ""}>{e(code.upper())}</button>' for code, name in langs)
+    return (f'<form class="langsw" method="post" action="/admin/language" role="group" aria-label="{e(t("panel_language"))}">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="back" value="{e(here)}">'
+            f'<span class="langsw__label" aria-hidden="true">{e(t("panel_language"))}</span>{buttons}</form>')
 
 
 def _attr_err(name: str, errors: Errors) -> str:
@@ -89,17 +139,22 @@ def form(action: str, csrf: str, body: str, t, multipart: bool = False, submit: 
             f'<div class="sticky"><button class="btn btn--primary" type="submit">{e(submit or t("save"))}</button></div></form>')
 
 
-def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en") -> str:
-    nav = "".join(f'<a href="/admin/{"" if s == "dashboard" else s}"{" aria-current=page" if s == active else ""}>{e(t("nav_" + s))}</a>'
-                  for s in SECTIONS)
+def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en",
+           langs: list[tuple[str, str]] | None = None) -> str:
+    """Header (doctor, panel language, site, log out), the grouped menu (side bar from 900 px, a sticky "Menu" bar
+    below that, which opens without JavaScript), and the page."""
     msg = f'<div class="flash flash--{flash[0]}" role="status">{e(flash[1])}</div>' if flash else ""
+    here = e(t("nav_" + active))
+    switch = lang_switch(t, langs=langs or [], current=lang, here=href(active), csrf=csrf)
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{e(t("title"))}: {e(t("nav_" + active))}</title><style>{CSS}</style></head><body>
-<header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span>
+<meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style></head><body>
+<header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span><div class="top__tools">{switch}
 <a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>
-<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div>
-<nav class="nav" aria-label="{e(t("title"))}">{nav}</nav></header>
-<main><h1>{e(t("nav_" + active))}</h1>{msg}{body}</main></body></html>"""
+<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div></div></header>
+<div class="mbar"><details><summary><span class="mbar__here">{here}</span><span class="mbar__btn">{MENU_ICON}{e(t("menu"))}</span></summary>
+{nav(t, active, "m")}</details></div>
+<div class="shell"><aside class="side">{nav(t, active, "s")}</aside>
+<main><h1>{here}</h1>{msg}{body}</main></div></body></html>"""
 
 
 def message_page(t, text: str, lang: str = "en") -> str:
