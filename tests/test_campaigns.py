@@ -14,12 +14,12 @@ from aiohttp.test_utils import TestClient, TestServer
 from bot.admin.auth import Auth
 from bot.admin.forms import SimpleForm, apply_campaigns
 from bot.admin.store import SettingsStore
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel, hash_token
 from bot.config import ConfigError, load_clinic, public_clinic, resolve, validate
 from bot.core import Engine, Incoming
 from bot.storage import Storage
 from bot.web.server import AdminApp
+from helpers import dispatcher_for
 
 OWNER = ("telegram", "900")
 CAMPS = [{"code": "insta1", "name": "Instagram, spring", "service": "consult"}, {"code": "flyer", "name": "Flyers"}]
@@ -155,7 +155,7 @@ class Doctor:
 
 def test_website_chat_keeps_the_code_through_to_the_booking():
     e = engine()
-    d = Dispatcher()
+    d = dispatcher_for(e)
     d.add(Doctor())
     chat = WebChatChannel(e, d)
     run = lambda body, token=None: asyncio.run(chat.handle(token, body, "10.0.0.1"))

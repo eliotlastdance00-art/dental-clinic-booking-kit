@@ -9,7 +9,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from bot.admin.auth import Auth
 from bot.admin.store import SettingsStore
-from bot.channels import Dispatcher
 from bot.channels.webchat import ChatError, RateLimit, WebChatChannel, hash_token, reply_json, safe_html
 from bot.config import load_clinic, resolve, validate
 from bot.core import Engine
@@ -17,6 +16,7 @@ from bot.core.messages import Button, Outbound, Reply
 from bot.storage import Storage
 from bot.web import chat as chat_mod
 from bot.web.server import AdminApp
+from helpers import dispatcher_for
 
 IP = "10.0.0.1"
 
@@ -49,7 +49,7 @@ class Sent:
 def setup(package="standard", chat_on=True, **limits):
     db = Storage(":memory:")
     engine = Clock(clinic(package, web_chat=chat_on), db, owners=[("telegram", "900")])
-    dispatcher = Dispatcher()
+    dispatcher = dispatcher_for(engine)
     tg = Sent()
     dispatcher.add(tg)
     return engine, WebChatChannel(engine, dispatcher, **limits), tg

@@ -16,7 +16,7 @@ import re
 import time
 from datetime import datetime
 
-from .. import __version__, usage
+from .. import __version__, send_queue, usage
 from .engine import Engine
 from .plans import package_of
 
@@ -72,11 +72,16 @@ class Health:
         except Exception as ex:  # a broken database is the one thing that must show up here
             db_ok = False
             problems.append(f"database: {ex}")
-        overdue = 0
+        overdue, messages = 0, None
         if db_ok:
             overdue = e.db.overdue_reminders(now, e.c["booking"].get("reminder_hours", []))
             if overdue:
                 problems.append(f"{overdue} reminder(s) overdue")
+            messages = send_queue.counts(e.db, now)
+            if waiting := send_queue.late(e.db, now):
+                problems.append(f"{waiting} message(s) could not be sent yet")
+            if messages["failed"]:
+                problems.append(f"{messages['failed']} message(s) never arrived in the last 24 hours")
         tick_age = None
         if e.last_tick_at is not None:
             tick_age = int((datetime.now(e.tz) - e.last_tick_at).total_seconds())
@@ -98,6 +103,7 @@ class Health:
             "database": db_ok,
             "last_tick_seconds_ago": tick_age,
             "overdue_reminders": overdue,
+            "messages": messages,                                     # counts only: waiting, failed, refused
             "bookings_today": len(e.db.day_schedule(now.date())) if db_ok else None,
             "usage": usage.report(e.db, now) if db_ok else None,      # counts only, never patient data
             "recent_errors": list(self.errors.items)[-5:],

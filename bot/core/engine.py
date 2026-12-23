@@ -371,15 +371,15 @@ class Engine:
     # ================= waiting list =================
     def offer_freed_slot(self, row) -> list[Outbound]:
         """A booking was cancelled: tell everyone waiting for that day (first to book wins)."""
-        day = datetime.strptime(row["start"], FMT).date()
-        out = []
+        start = self.starts(row)
+        day, out = start.date(), []
         for wl in self.db.waiting_for(day):
             if not self.free_list(wl["service_id"], day):
                 continue
             lang = wl["lang"]
             out.append(Outbound(wl["channel"], wl["chat_key"], Reply(
                 self.t(lang, "waitlist_offer", date=self.tr.date(lang, day), service=self.svc_name(wl["service_id"], lang)),
-                [[Button(self.t(lang, "waitlist_book"), f"wlb:{wl['id']}")]])))
+                [[Button(self.t(lang, "waitlist_book"), f"wlb:{wl['id']}")]]), until=start))
             self.db.mark_waitlist_notified(wl["id"])
         return out
 
@@ -709,6 +709,10 @@ class Engine:
         ctx.say(self.t(lang, "owner_cancel_done", **self.appt_fields(lang, row)))
         ctx.turn.pushes.extend(outs)
 
+    @staticmethod
+    def starts(row) -> datetime:
+        return datetime.strptime(row["start"], FMT)
+
     # ---- shared by Telegram (owner_cancel) and the admin panel's Bookings page, so both follow the same rules ----
     def doctor_cancel(self, appt_id: int, reason: str | None = None) -> tuple:
         """The doctor cancels a future booking. Returns (row as it was, messages: the patient + anyone waiting for the day)."""
@@ -720,7 +724,7 @@ class Engine:
         body = self.t(plang, "appt_cancelled_by_doctor", date=f["date"], time=f["time"], phone=html.escape(self.c.get("phone", "")))
         if reason:
             body += "\n" + self.t(plang, "appt_cancel_reason", reason=html.escape(reason))
-        return row, [Outbound(row["channel"], row["chat_key"], Reply(body))] + self.offer_freed_slot(row)
+        return row, [Outbound(row["channel"], row["chat_key"], Reply(body), until=self.starts(row))] + self.offer_freed_slot(row)
 
     def doctor_restore(self, appt_id: int) -> tuple:
         """Undo a cancellation made by the doctor: only if the time is still ahead and free. Tells the patient."""
@@ -731,7 +735,7 @@ class Engine:
         f = self.appt_fields(plang, row)
         body = self.t(plang, "appt_restored_by_doctor", date=f["date"], time=f["time"], service=f["service"],
                       phone=html.escape(self.c.get("phone", "")))
-        return row, [Outbound(row["channel"], row["chat_key"], Reply(body))]
+        return row, [Outbound(row["channel"], row["chat_key"], Reply(body), until=self.starts(row))]
 
     def block_cmd(self, ctx: _Ctx, arg: str, unblock: bool) -> None:
         """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""
@@ -1060,7 +1064,8 @@ class Engine:
         now, out = self.now(), []
         self.last_tick_at = datetime.now(self.tz)
         confirm_h = self.c["booking"].get("confirm_reminder_hours")
-        for row, h in self.db.due_reminders(now, self.c["booking"].get("reminder_hours", [])):
+        hours = self.c["booking"].get("reminder_hours", [])
+        for row, h in self.db.due_reminders(now, hours):
             lang = row["lang"]
             f = self.appt_fields(lang, row)
             args = dict(doctor=f["doctor"], date=f["date"], time=f["time"], service=f["service"])
@@ -1069,7 +1074,8 @@ class Engine:
                               [[Button(self.t(lang, "will_come"), f"att:{row['id']}"), Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]])
             else:
                 reply = Reply(self.t(lang, "reminder", **args))
-            out.append(Outbound(row["channel"], row["chat_key"], reply))
+            newer = max((x for x in hours if x < h), default=0)      # a waiting reminder ends when the next one is due
+            out.append(Outbound(row["channel"], row["chat_key"], reply, until=self.starts(row) - timedelta(hours=newer), appt=row["id"]))
             self.db.mark_reminded(row["id"], h)
             usage.count(self.db, "reminders", now)
 
@@ -1117,5 +1123,7 @@ class Engine:
         return [Outbound(ch, chat, Reply(body)) for ch, chat in self.owners]
 
     def morning_summary(self) -> list[Outbound]:
-        body = self.t(self.owner_lang, "owner_morning") + "\n\n" + self.day_text(self.now().date())
-        return [Outbound(ch, chat, Reply(body)) for ch, chat in self.owners]
+        today = self.now().date()
+        body = self.t(self.owner_lang, "owner_morning") + "\n\n" + self.day_text(today)
+        midnight = datetime.combine(today + timedelta(days=1), datetime.min.time())
+        return [Outbound(ch, chat, Reply(body), until=midnight) for ch, chat in self.owners]

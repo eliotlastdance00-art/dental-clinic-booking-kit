@@ -314,9 +314,23 @@ The report contains:
 - database check;
 - time since the reminder job last ran;
 - overdue reminders;
+- messages that wait to be sent, that never arrived, and that were refused (counts only, see below);
 - bookings today;
 - use this month and last month: bookings made, website chats, reminders and recall messages sent (counts only, no patient data);
 - recent errors, without the values in them: no names, phones or chat ids.
+
+### When a message cannot be sent
+
+Reminders, alerts and offers to other chats are stored in the database first and sent second, so a network failure or a restart does not lose them.
+
+| What happens | What the bot does |
+|---|---|
+| Telegram cannot be reached | The messages wait and are tried again every few minutes. After 10 minutes the health report names it |
+| The message is no longer useful | It is dropped: a reminder when the next one is due, after the visit began or was cancelled; an offer when the free time passed; anything else after 3 days |
+| The patient blocked the bot, or the chat does not exist | It is not tried again and counts as refused |
+| Another error | It is tried 10 times over about 5 hours, then counts as failed |
+
+A message is deleted when it was sent, and its text and chat are erased when it is given up. If Telegram took a message but its answer got lost on the way, the patient can get that message twice.
 
 ## Oraza and Gurban Bayram dates
 

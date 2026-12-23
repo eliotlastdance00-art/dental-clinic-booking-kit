@@ -2,11 +2,10 @@
 import asyncio
 from types import SimpleNamespace
 
-from bot.channels import Dispatcher
 from bot.channels.telegram import TelegramChannel, inline_markup, to_incoming
 from bot.core import Button, Engine, Outbound, Reply, Turn
 from bot.storage import Storage
-from helpers import general_clinic
+from helpers import dispatcher_for, general_clinic
 
 
 class FakeBot:
@@ -45,7 +44,8 @@ def update(text=None, data=None, contact=None, chat_type="private", query=None):
 
 
 def channel():
-    ch = TelegramChannel(Engine(general_clinic(), Storage(":memory:")), Dispatcher())
+    engine = Engine(general_clinic(), Storage(":memory:"))
+    ch = TelegramChannel(engine, dispatcher_for(engine))
     ch.bot = FakeBot()
     return ch
 
@@ -94,7 +94,7 @@ def test_dispatcher_routes_by_channel_and_survives_failures():
                 raise RuntimeError("offline")
             sent.append(out.chat)
 
-    d = Dispatcher()
+    d = dispatcher_for(Engine(general_clinic(), Storage(":memory:")))
     d.add(Web())
     n = asyncio.run(d.send_all([Outbound("webchat", "a", Reply("1")), Outbound("webchat", "bad", Reply("2")),
                                 Outbound("whatsapp", "c", Reply("3"))]))

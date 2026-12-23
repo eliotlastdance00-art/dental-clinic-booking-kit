@@ -8,11 +8,11 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from bot.admin.auth import Auth
 from bot.admin.store import SettingsStore
-from bot.channels import Dispatcher
 from bot.core.health import Health
 from bot.core.messages import Outbound, Reply
 from bot.storage import Storage
 from bot.web.server import AdminApp
+from helpers import dispatcher_for
 from tests.test_plans_health import At, clinic
 
 CHAT = "990000555"
@@ -29,15 +29,15 @@ def _health() -> Health:
     return Health(At(clinic("standard"), Storage(":memory:"), now=datetime(2030, 1, 7, 9, 0)), jobs_expected=False)
 
 
-def _fail_two_messages() -> None:
-    d = Dispatcher()
+def _fail_two_messages(h: Health) -> None:
+    d = dispatcher_for(h.engine)
     d.add(Broken())
     assert asyncio.run(d.send_all([Outbound("telegram", CHAT, Reply("x")), Outbound("gone", CHAT, Reply("x"))])) == 0
 
 
 def test_an_undelivered_message_does_not_name_the_chat(caplog):
     h = _health()
-    _fail_two_messages()
+    _fail_two_messages(h)
     errors = h.report()["recent_errors"]
     assert len(errors) == 2 and "RuntimeError" in errors[0]["message"]      # the provider still sees what kind of error
     assert CHAT not in json.dumps(errors) and CHAT not in caplog.text
