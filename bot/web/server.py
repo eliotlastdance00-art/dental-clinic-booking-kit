@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import web
 
 from ..admin import forms as F
+from ..admin import lists
 from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve, text
@@ -131,11 +132,14 @@ class AdminApp:
         raise resp
 
     async def undo(self, request: web.Request):
+        back = str(request[FORM].get("back", ""))          # "Undo" next to a removed row goes back to that page
+        if back not in {views.href(s) for s in views.SECTIONS}:
+            back = "/admin/"
         try:
             await asyncio.get_running_loop().run_in_executor(None, self.store.undo)
-            raise web.HTTPSeeOther("/admin/?undone=1")
+            raise web.HTTPSeeOther(f"{back}?undone=1")
         except ConfigError:
-            raise web.HTTPSeeOther("/admin/?undo_none=1")
+            raise web.HTTPSeeOther(f"{back}?undo_none=1")
 
     # ---------- pages ----------
     async def language(self, request: web.Request):
@@ -239,7 +243,11 @@ class AdminApp:
         raw = self.store.load_raw()
         if request.method == "POST":
             return await self._submit(request, name, raw, request[FORM])
-        return self._render(request, name, raw, self._values(name, raw), {}, self._flash(request, raw))
+        opened = request.query.get("open", "")
+        q = request.query
+        removed = {k: int(q[k]) for k in ("sym", "ads", "booked") if q.get(k, "").isdigit()} if "removed" in q else None
+        return self._render(request, name, raw, self._values(name, raw), {}, self._flash(request, raw),
+                            opened=int(opened) if opened.isdigit() else None, removed=removed)
 
     def _values(self, name: str, raw: dict) -> F.SimpleForm:
         c, langs = resolve(dict(raw), fill=False), raw["languages"]     # empty translations stay empty in the forms
@@ -282,7 +290,8 @@ class AdminApp:
                     d[f"rate_{code}"] = str(c["currency"].get("rates", {}).get(code, ""))
         return F.SimpleForm(d)
 
-    def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200, active_lang=None):
+    def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200, active_lang=None,
+                add: bool = False, opened: int | None = None, removed: dict | None = None):
         t, lang = self._t(raw)
         c, langs = resolve(dict(raw), fill=False), raw["languages"]
         main = raw.get("default_language") or langs[0]
@@ -290,7 +299,8 @@ class AdminApp:
         get = lambda n, default="": values.get(n, default) or default  # noqa: E731
         tabs = lambda form: views.lang_tabs(t, langs, main, missing_translations(form, langs, main), active_lang)  # noqa: E731
         if name == "profile":
-            body = views.profile(t, langs, get, lambda n: list(values.getall(n, [])), errors, csrf, tabs=tabs(values))
+            body = views.profile(t, langs, get, lambda n: list(values.getall(n, [])), errors, csrf, tabs=tabs(values),
+                                 add=add, opened=opened)
         elif name == "contacts":
             body = views.contacts(t, langs, get, errors, csrf, tabs=tabs(values))
         elif name == "hours":
@@ -302,7 +312,7 @@ class AdminApp:
                      for s in c["services"]])
             as_form = F.SimpleForm({f"{k}_{x}": [r[col].get(x, "") for r in rows] for k, col in (("name", "name"), ("desc", "description"))
                                     for x in langs})
-            body = views.services(t, langs, rows, c["currency"]["base"], errors, csrf, tabs=tabs(as_form))
+            body = views.services(t, langs, rows, c["currency"]["base"], errors, csrf, tabs=tabs(as_form), add=add, opened=opened)
         elif name == "appearance":
             body = views.appearance(t, profession=c.get("profession", "dental"), specialty=c.get("specialty", ""), theme=c.get("theme", "clinical"),
                                     langs=c["languages"], available=sorted(self.locales), default_language=c["default_language"],
@@ -322,6 +332,12 @@ class AdminApp:
             raise web.HTTPNotFound()
         if errors and not flash:
             flash = ("error", t("errors_found"))
+        if removed is not None:               # a removed row comes back with the version history's Undo
+            extra = "".join(f'<br><span class="undo-bar__more">{views.e(t("list_removed_" + k).replace("{n}", str(n)))}</span>'
+                            for k, n in removed.items() if n)
+            body = (f'<form class="undo-bar" method="post" action="/admin/undo" role="status"><input type="hidden" name="csrf" value="{csrf}">'
+                    f'<input type="hidden" name="back" value="{views.href(name)}"><span>{views.e(t("list_removed"))}{extra}</span>'
+                    f'<button class="btn btn--secondary btn--small">{views.e(t("undo"))}</button></form>') + body
         return self._page(request, raw, name, body, flash, status)
 
     def _copy(self, request, name: str, raw: dict, data, target: str):
@@ -354,6 +370,16 @@ class AdminApp:
         copy_to = data.get("copy_lang")
         if copy_to is not None and name in ("profile", "contacts", "services", "chat"):
             return self._copy(request, name, raw, data, str(copy_to))
+        after = ""
+        if data.get("list_op") is not None:
+            op = lists.parse(data.get("list_op")) if name in LIST_COLUMNS else None
+            if op is None:
+                raise web.HTTPBadRequest(text="unknown list action")
+            kind, index = op
+            if kind == "add":                  # one empty row, open; nothing to save until it is filled in
+                return self._render(request, name, raw, data, {}, add=True)
+            data, moved = lists.apply(data, LIST_COLUMNS[name](raw["languages"]), kind, index)
+            after = "&removed=1" if kind == "remove" else (f"&open={moved}#{LIST_ANCHOR[name]}-{moved}" if moved is not None else "")
         if name == "profile":
             new, errors = F.apply_profile(raw, data)
         elif name == "contacts":
@@ -361,7 +387,12 @@ class AdminApp:
         elif name == "hours":
             new, errors = F.apply_hours(raw, data)
         elif name == "services":
-            new, errors = F.apply_services(raw, resolve(dict(raw))["services"], data)
+            before = resolve(dict(raw))
+            new, errors = F.apply_services(raw, before["services"], data, before.get("symptoms", []))
+            if not errors and after.startswith("&removed"):
+                fx = F.removal_effects(before, new)
+                booked = self.db.future_bookings(fx["ids"], self._now(before)) if (self.db and fx["ids"]) else 0
+                after += "".join(f"&{k}={v}" for k, v in (("sym", fx["symptoms"]), ("ads", fx["ads"]), ("booked", booked)) if v)
         elif name == "appearance":
             new, errors = F.apply_appearance(raw, data, sorted(self.locales))
         elif name == "prices":
@@ -378,7 +409,9 @@ class AdminApp:
         if problem:
             t, _ = self._t(raw)
             return self._render(request, name, raw, data, {}, ("error", t("err_config").replace("{msg}", problem)), status=400)
-        raise web.HTTPSeeOther(f"/admin/{name}?saved=1")
+        if after.startswith("&removed"):
+            raise web.HTTPSeeOther(f"/admin/{name}?{after[1:]}")
+        raise web.HTTPSeeOther(f"/admin/{name}?saved=1{after}")
 
     # ---------- uploads ----------
     async def upload(self, request: web.Request):
@@ -467,6 +500,14 @@ def missing_translations(form, langs: list[str], main: str) -> dict[str, int]:
                 if i >= len(other) or not str(other[i]).strip():
                     out[x] += 1
     return out
+
+
+LIST_ANCHOR = {"services": "svc", "profile": "edu"}
+# the columns of each editable list (bot/admin/lists.py): one value per row in each
+LIST_COLUMNS = {
+    "services": lambda langs: ["service_id", "price", "duration"] + [f"name_{x}" for x in langs] + [f"desc_{x}" for x in langs],
+    "profile": lambda langs: ["edu_year"] + [f"edu_text_{x}" for x in langs],
+}
 
 
 def service_rows(form, langs: list[str]) -> list[dict]:

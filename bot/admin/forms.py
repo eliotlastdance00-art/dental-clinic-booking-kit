@@ -36,6 +36,9 @@ class SimpleForm:
         v = self.data.get(name)
         return v if isinstance(v, list) else ([] if v is None else [v])
 
+    def keys(self):
+        return list(self.data.keys())
+
 
 def _text(form: Form, name: str) -> str:
     return " ".join(str(form.get(name, "") or "").split())[:MAX_TEXT]
@@ -117,7 +120,7 @@ def apply_profile(raw: dict, form: Form) -> tuple[dict, dict]:
             errors[f"edu_text_{i}"] = "main_required"
             continue
         education.append({"year": int(y), "text": row})
-    doctor["education"] = sorted(education, key=lambda e: e["year"])
+    doctor["education"] = education         # in the order the doctor put them (Move up / Move down)
     c["doctor"] = doctor
     return c, errors
 
@@ -239,12 +242,15 @@ def apply_hours(raw: dict, form: Form) -> tuple[dict, dict]:
     return c, errors
 
 
-def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple[dict, dict]:
+def apply_services(raw: dict, current_services: list[dict], form: Form,
+                   current_symptoms: list[dict] | None = None) -> tuple[dict, dict]:
     """Rows: service_id[], price[], duration[], name_<lang>[], desc_<lang>[], remove[] (ids to drop).
-    `current_services` are the services shown in the form (preset or own) so names stay when not edited."""
+    `current_services` are the services shown in the form (preset or own) so names stay when not edited;
+    `current_symptoms` the symptom helper as the site uses it (preset or own), so a removed service leaves it too."""
     c, errors, langs = copy.deepcopy(raw), {}, raw["languages"]
     if form.get("reset"):
         c.pop("services", None)              # back to the specialty preset
+        c.pop("symptoms", None)              # and its symptom helper, which may have lost services with the old list
         return c, errors
     by_id = {s["id"]: s for s in current_services}
     remove = set(form.getall("remove", []))
@@ -283,6 +289,9 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
         if not name[_main(raw)]:
             errors[f"name_{i}"] = "main_required"
             continue
+        if not (desc[_main(raw)] or base.get("description", {}).get(_main(raw))):
+            errors[f"desc_{i}"] = "main_required"           # the site and the bot show it, so the main language needs one
+            continue
         base.update(id=sid, price=int(price) if price.is_integer() else price, duration=duration, name=name,
                     description={lang: desc[lang] or base.get("description", {}).get(lang, "") for lang in langs})
         out.append(base)
@@ -293,13 +302,27 @@ def apply_services(raw: dict, current_services: list[dict], form: Form) -> tuple
     if not errors:
         c["services"] = out
         known = {s["id"] for s in out}
-        if "symptoms" in c:                    # keep the doctor's own symptoms consistent with their services
-            c["symptoms"] = [dict(s, services=[x for x in s["services"] if x in known]) for s in c["symptoms"]]
-            c["symptoms"] = [s for s in c["symptoms"] if s["services"]]
+        # keep the symptom helper (the doctor's own or the specialty's) consistent with the services: a removed
+        # service leaves every symptom, and a symptom left with no service goes; the panel can't edit symptoms
+        symptoms = c["symptoms"] if "symptoms" in c else copy.deepcopy(current_symptoms or [])
+        if any(x not in known for sym in symptoms for x in sym.get("services", [])):
+            symptoms = [dict(sym, services=[x for x in sym["services"] if x in known]) for sym in symptoms]
+            c["symptoms"] = [sym for sym in symptoms if sym["services"]]
         # an ad link for a removed service keeps working and opens the main menu instead
         if "campaigns" in c:
             c["campaigns"] = [{k: v for k, v in x.items() if k != "service" or v in known} for x in c["campaigns"]]
     return c, errors
+
+
+def removal_effects(before: dict, after: dict) -> dict:
+    """What removing services changed besides the list, for the message after the save: the removed ids, how many
+    symptoms of the helper lost one (or went), and how many ad links no longer open one. `before` is resolved."""
+    gone = {s["id"] for s in before.get("services", [])} - {s["id"] for s in after.get("services", before.get("services", []))}
+    if not gone:
+        return {"ids": [], "symptoms": 0, "ads": 0}
+    return {"ids": sorted(gone),
+            "symptoms": sum(1 for sym in before.get("symptoms", []) if gone & set(sym.get("services", []))),
+            "ads": sum(1 for x in before.get("campaigns", []) if x.get("service") in gone)}
 
 
 def apply_appearance(raw: dict, form: Form, available_languages: list[str]) -> tuple[dict, dict]:

@@ -459,7 +459,19 @@
     "err_break_outside": "Arakesme şol günüň iş wagtynyň içinde bolmaly.",
     "err_date": "Senäni giriziň.",
     "err_date_order": "«Çenli» «Başlap»-dan öň bolmaly däl we bir ýyldan köp bolmaly däl.",
-    "err_too_many_off": "Iň köp 100 dynç güni; ilki köne günleri aýyryň."
+    "err_too_many_off": "Iň köp 100 dynç güni; ilki köne günleri aýyryň.",
+    "list_up": "Ýokary",
+    "list_down": "Aşak",
+    "list_remove": "Aýyr",
+    "list_tools": "Tertip we aýyrmak",
+    "list_removed": "Aýryldy we ýatda saklandy. Pikiriňizi üýtgetdiňizmi?",
+    "svc_add": "Hyzmat goş",
+    "edu_add": "Bilim goş",
+    "edu_new": "Täze ýazgy",
+    "edu_none": "Entek bilim goşulmady.",
+    "list_removed_sym": "Ol saýtdaky alamatlar kömekçisinden hem aýryldy (üýtgedilen alamat: {n}).",
+    "list_removed_ads": "Ony açýan mahabat salgylary indi esasy menýuny açýar ({n}).",
+    "list_removed_booked": "Oňa geljekdäki ýazylyşlar güýjünde galýar ({n}); olar «Ýazylyşlar» sahypasynda görünýär."
   },
   "setup": {
     "title": "Telegram botuňyzy birikdiriň",
