@@ -14,7 +14,7 @@ import os
 import time
 from datetime import datetime
 
-from .. import __version__
+from .. import __version__, usage
 from .engine import Engine
 from .plans import package_of
 
@@ -79,6 +79,7 @@ class Health:
             "last_tick_seconds_ago": tick_age,
             "overdue_reminders": overdue,
             "bookings_today": len(e.db.day_schedule(now.date())) if db_ok else None,
+            "usage": usage.report(e.db, now) if db_ok else None,      # counts only, never patient data
             "recent_errors": list(self.errors.items)[-5:],
             "time": now.isoformat(timespec="minutes"),
         }

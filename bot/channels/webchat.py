@@ -22,6 +22,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
+from .. import usage
 from ..config import CAMPAIGN_CODE
 from ..core.engine import Engine
 from ..core.messages import Incoming, Outbound, Reply, Turn
@@ -149,6 +150,7 @@ class WebChatChannel:
         token = secrets.token_urlsafe(24)
         vid = hash_token(token)
         self.engine.db.add_web_token(vid, self.engine.now())
+        usage.count(self.engine.db, "chats", self.engine.now())
         return token, vid
 
     # ---------- receiving ----------

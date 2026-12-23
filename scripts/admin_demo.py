@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from bot import usage  # noqa: E402
 from bot.admin.auth import Auth  # noqa: E402
 from bot.admin.store import SettingsStore  # noqa: E402
 from bot.core import Engine  # noqa: E402
@@ -54,6 +55,11 @@ def demo_db(path: Path, timezone: str) -> Storage:
         db.campaign_arrive(f"demo-a{i}", "insta" if i < 7 else "flyer", now - timedelta(days=i + 1))
     for i in range(23):
         db.add_web_token(f"demo-t{i}", now - timedelta(days=i))
+    last_month = now.replace(day=1) - timedelta(days=1)
+    for kind, before, this in (("bookings", 14, 11), ("chats", 17, 12), ("reminders", 25, 19), ("recalls", 3, 2)):
+        for at, n in ((last_month, before), (now, this)):
+            for _ in range(n):
+                usage.count(db, kind, at)
     return db
 
 
