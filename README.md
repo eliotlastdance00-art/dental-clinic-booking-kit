@@ -304,7 +304,8 @@ Booking and reminders work in every state and cannot be switched off by a plan. 
 ## Health check and monitoring
 
 - `python -m bot health` prints the installation's state and exits with 1 when something is wrong.
-- With `HEALTH_PORT` set, the bot also serves it at `GET /health` (HTTP 200 when ok, 503 otherwise).
+- With `HEALTH_PORT` set, the bot also serves it at `GET /health` (HTTP 200 when ok, 503 otherwise). It has no login, so keep it on the local address (`HEALTH_HOST`, default `127.0.0.1`).
+- `/health` on the public website answers only the status, for example `{"status": "ok"}`.
 - With `MONITOR_URL` set, the bot posts the same report every few minutes (`HEARTBEAT_MINUTES`, default 5) to a central panel, so a provider can watch all installations.
 
 The report contains:
@@ -315,7 +316,7 @@ The report contains:
 - overdue reminders;
 - bookings today;
 - use this month and last month: bookings made, website chats, reminders and recall messages sent (counts only, no patient data);
-- recent errors.
+- recent errors, without the values in them: no names, phones or chat ids.
 
 ## Oraza and Gurban Bayram dates
 
