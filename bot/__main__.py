@@ -1,21 +1,24 @@
-"""Run the doctor's bot:      python -m bot            (+ admin panel and website when WEB_PORT is set)
+"""Run the doctor's bot:      python -m bot            (+ admin panel and website when WEB_PORT is set or there is no bot token)
 Admin panel only:           python -m bot web        (no Telegram; prints a one-time login link)
 The plan (provider only):   python -m bot plan show  (set, extend, history: see bot/plan_cli.py)
 Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)"""
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import signal
 import sys
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from telegram.ext import Application
 
+from . import jobs
 from .channels import Dispatcher
 from .channels.telegram import TelegramChannel
+from .channels.telegram_link import TelegramLink
 from .config import ROOT, ConfigError, load_clinic
 from .core import Engine
 from .core.health import Health
@@ -27,7 +30,7 @@ log = logging.getLogger("dental-bot")
 PLAN_CHECK_SECONDS = 60
 
 
-def build_engine() -> Engine:
+def build_engine(with_bot: bool = True) -> Engine:
     from .admin.secrets import ClaimCode, Secrets
     try:
         clinic = load_clinic()
@@ -35,9 +38,9 @@ def build_engine() -> Engine:
         sys.exit(f"Config error: {e}")
     secrets = Secrets()
     owner = secrets.owner()
-    owners = [("telegram", owner)] if owner else []
+    owners = [("telegram", owner)] if owner and with_bot else []       # without a bot nobody can be told
     engine = Engine(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), owners)
-    if not owner:
+    if not owner and with_bot:
         saved = secrets.load()
         claim = (ClaimCode.restore(saved["claim_code"], saved["claim_expires"]) if saved.get("claim_code") else ClaimCode())
         engine.claim = claim
@@ -46,38 +49,10 @@ def build_engine() -> Engine:
     return engine
 
 
-def setup_mode() -> None:
-    """No bot token yet: serve only the setup page, then restart into the full bot."""
-    import asyncio
-    from aiohttp import web
-    from .admin.secrets import Secrets
-    from .admin.store import SettingsStore
-    from .web.setup import SetupApp
-    port, host = int(os.getenv("WEB_PORT", "8080")), os.getenv("WEB_HOST", "127.0.0.1")
-    base = os.getenv("ADMIN_BASE_URL", f"http://{host}:{port}")
-
-    def restart() -> None:
-        logging.info("Bot token saved, restarting into the full bot")
-        os.execv(sys.executable, [sys.executable, "-m", "bot", *sys.argv[1:]])
-
-    setup = SetupApp(SettingsStore(), Secrets(), on_done=restart)
-
-    async def run() -> None:
-        runner = web.AppRunner(setup.app())
-        await runner.setup()
-        await web.TCPSite(runner, host, port).start()
-        print(f"\nNo Telegram bot is connected yet. Open the setup page (only you have this link):\n  {setup.link(base)}\n", flush=True)
-        await asyncio.Event().wait()
-    try:
-        asyncio.run(run())
-    except KeyboardInterrupt:
-        pass
-
-
 class Web:
     """Admin panel + public website on the bot's event loop (only when WEB_PORT is set or `python -m bot web`)."""
 
-    def __init__(self, engine: Engine | None, health: Health | None, chat=None, dispatcher=None):
+    def __init__(self, engine: Engine | None, health: Health | None, chat=None, dispatcher=None, setup=None):
         from .admin.auth import Auth
         from .admin.store import SettingsStore, data_dir
         from .web.site_builder import build_site
@@ -95,6 +70,7 @@ class Web:
         self.store = SettingsStore(on_saved=on_saved)
         self.health = health
         self.chat = chat
+        self.setup = setup
         self.db = engine.db if engine else _existing_db()      # the Overview page reads it; web-only mode never creates one
         self.engine = engine                                   # the Bookings page changes bookings only through the engine
         self.send = dispatcher.send_all if dispatcher else None
@@ -103,14 +79,16 @@ class Web:
     def login_link(self) -> str:
         return f"{self.base}/admin/login?t={self.auth.new_link_token()}"
 
+    def login_text(self) -> str:
+        return f"Open the admin panel (works once, 15 minutes):\n  {self.login_link()}"
+
     async def start(self) -> None:
-        import asyncio
         from aiohttp import web
         from .web.server import AdminApp
         await asyncio.get_running_loop().run_in_executor(None, self._build)
         app = AdminApp(self.store, self.auth, site_dir=self.site_dir, uploads_dir=self.uploads,
                        health=self.health.report if self.health else None, secure_cookie=self.base.startswith("https://"),
-                       chat=self.chat, db=self.db, engine=self.engine, send=self.send).app()
+                       chat=self.chat, db=self.db, engine=self.engine, send=self.send, setup=self.setup).app()
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, self.host, self.port).start()
@@ -144,12 +122,11 @@ def _existing_db():
 
 
 def web_only() -> None:
-    import asyncio
     web = Web(engine=None, health=None)
 
     async def run() -> None:
         await web.start()
-        print(f"\nOpen the admin panel (works once, 15 minutes):\n  {web.login_link()}\nWebsite: {web.base}/\n", flush=True)
+        print(f"\n{web.login_text()}\nWebsite: {web.base}/\n", flush=True)
         watch = plan_watch(None, web)
         while True:
             await asyncio.sleep(PLAN_CHECK_SECONDS)
@@ -170,6 +147,7 @@ def main() -> None:
     load_dotenv(ROOT / ".env")
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)      # it writes visitors' addresses and login links
     if sys.argv[1:2] == ["health"]:
         health_cli()
     if sys.argv[1:2] == ["plan"]:
@@ -180,49 +158,83 @@ def main() -> None:
         return
 
     from .admin.secrets import Secrets
-    token = Secrets().token()
-    if not token:
-        setup_mode()
-        return
-    engine = build_engine()
-    health = Health(engine)
+    try:
+        asyncio.run(serve(Secrets().token()))
+    except KeyboardInterrupt:            # only where the event loop cannot catch Ctrl+C itself (Windows)
+        pass
+
+
+async def serve(token: str) -> None:
+    """Everything that runs: the website with its chat and admin panel, the background jobs, and Telegram when there is a
+    token. Nothing waits for Telegram: it connects by itself, now or later."""
+    engine = build_engine(with_bot=bool(token))
     dispatcher = Dispatcher(SendQueue(engine.db, engine.now))
+    link = TelegramLink(token, TelegramChannel(engine, dispatcher)) if token else None
+    health = Health(engine, telegram=link.report if link else lambda: ("off", 0))
     web = None
-    if os.getenv("WEB_PORT", "").strip():
+    if os.getenv("WEB_PORT", "").strip() or not token:         # without a bot the website is all there is
         from .channels.webchat import WebChatChannel
         # the website chat answers only when the doctor's plan includes it (feature "web_chat")
-        web = Web(engine, health, chat=WebChatChannel(engine, dispatcher), dispatcher=dispatcher)
-    if web:
+        web = Web(engine, health, chat=WebChatChannel(engine, dispatcher), dispatcher=dispatcher, setup=None if token else new_setup())
         engine.admin_link = web.login_link
+        if link:
+            link.on_blocked = lambda: print(f"\nTelegram cannot be reached, so /admin in the bot does not work now.\n{web.login_text()}\n", flush=True)
 
-    async def post_init(app: Application) -> None:
-        port = os.getenv("HEALTH_PORT", "").strip()
-        if port:
-            app.bot_data["health_server"] = await health.serve(os.getenv("HEALTH_HOST", "127.0.0.1"), int(port))
-        if web:
-            await web.start()
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):         # Windows
+            asyncio.get_running_loop().add_signal_handler(sig, stop.set)
 
-    app = Application.builder().token(token).post_init(post_init).build()
-    TelegramChannel(engine, dispatcher).register(app)
+    port = os.getenv("HEALTH_PORT", "").strip()
+    server = await health.serve(os.getenv("HEALTH_HOST", "127.0.0.1"), int(port)) if port else None
+    if web:
+        await web.start()
+        if web.setup:
+            print(f"\nNo Telegram bot is connected. The website and its chat work without one.\n"
+                  f"To connect a bot (only you have this link):\n  {web.setup.link(web.base)}\n{web.login_text()}\n", flush=True)
 
-    if app.job_queue:
-        watch = plan_watch(engine, web)
+    tasks = [asyncio.create_task(x) for x in background(engine, dispatcher, web, health)]
+    if link:
+        tasks.append(asyncio.create_task(link.run()))
+        tasks[-1].add_done_callback(_log_crash)
+    log.info("%s is running (plan: %s). Press Ctrl+C to stop.", engine.c["name"], engine.c["package"])
+    await stop.wait()
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    if link:
+        await link.close()
+    if server:
+        server.close()
 
-        async def check_plan(context) -> None:
-            await asyncio.to_thread(watch.check)
-        app.job_queue.run_repeating(check_plan, interval=PLAN_CHECK_SECONDS, first=PLAN_CHECK_SECONDS)
 
+def _log_crash(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception():
+        log.error("The Telegram connection stopped: %s", type(task.exception()).__name__, exc_info=task.exception())
+
+
+def background(engine: Engine, dispatcher: Dispatcher, web: Web | None, health: Health) -> list:
+    watch = plan_watch(engine, web)
+    work = [jobs.every(60, jobs.minute(engine, dispatcher), first=10),
+            jobs.every(PLAN_CHECK_SECONDS, lambda: asyncio.to_thread(watch.check), first=PLAN_CHECK_SECONDS)]
     monitor = os.getenv("MONITOR_URL", "").strip()
-    if monitor and app.job_queue:
+    if monitor:
         minutes = max(1, int(os.getenv("HEARTBEAT_MINUTES", "5")))
-        token_m = os.getenv("MONITOR_TOKEN", "").strip() or None
+        token = os.getenv("MONITOR_TOKEN", "").strip() or None
+        work.append(jobs.every(minutes * 60, lambda: health.heartbeat(monitor, token), first=30))
+    return work
 
-        async def beat(context) -> None:
-            await health.heartbeat(monitor, token_m)
-        app.job_queue.run_repeating(beat, interval=minutes * 60, first=30)
 
-    logging.info("Bot for %s is running (plan: %s). Press Ctrl+C to stop.", engine.c["name"], engine.c["package"])
-    app.run_polling()
+def new_setup():
+    """The page where the doctor pastes the bot token; saving it restarts the program with the bot."""
+    from .admin.secrets import Secrets
+    from .admin.store import SettingsStore
+    from .web.setup import SetupApp
+
+    def restart() -> None:
+        log.info("Bot token saved, restarting with the bot")
+        os.execv(sys.executable, [sys.executable, "-m", "bot", *sys.argv[1:]])
+    return SetupApp(SettingsStore(), Secrets(), on_done=restart)
 
 
 if __name__ == "__main__":

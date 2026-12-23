@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime
 
 from .. import __version__, send_queue, usage
@@ -22,6 +23,7 @@ from .plans import package_of
 
 log = logging.getLogger("dental-bot")
 TICK_LATE_SECONDS = 5 * 60   # the reminder job runs every minute; 5 minutes of silence means it is stuck
+TELEGRAM_LATE_SECONDS = 5 * 60   # a shorter break is normal
 
 
 PLACEHOLDER = re.compile(r"%(?:%|(?:\(\w+\))?[-#0 +]*\d*(?:\.\d+)?[a-zA-Z])")
@@ -55,8 +57,10 @@ class ErrorLog(logging.Handler):
 
 
 class Health:
-    def __init__(self, engine: Engine, instance_id: str | None = None, jobs_expected: bool = True):
+    def __init__(self, engine: Engine, instance_id: str | None = None, jobs_expected: bool = True,
+                 telegram: Callable[[], tuple[str, int]] | None = None):
         self.engine = engine
+        self.telegram = telegram         # TelegramLink.report, or None when nobody can know (another process)
         self.instance_id = instance_id or os.getenv("INSTANCE_ID") or engine.c.get("instance_id") or "unnamed"
         self.started = time.monotonic()
         self.jobs_expected = jobs_expected
@@ -88,6 +92,11 @@ class Health:
         if self.jobs_expected and (tick_age is None and time.monotonic() - self.started > TICK_LATE_SECONDS
                                    or tick_age is not None and tick_age > TICK_LATE_SECONDS):
             problems.append("background job (reminders) is not running")
+        telegram, silent = self.telegram() if self.telegram else (None, 0)
+        if telegram == "refused":
+            problems.append("Telegram refused the bot token")
+        elif telegram == "unreachable" and silent > TELEGRAM_LATE_SECONDS:
+            problems.append("Telegram cannot be reached")
         status = "down" if not db_ok else ("degraded" if problems else "ok")
         return {
             "status": status,
@@ -101,6 +110,7 @@ class Health:
             "doctor": e.c.get("name"),
             "uptime_seconds": int(time.monotonic() - self.started),
             "database": db_ok,
+            "telegram": telegram,                                     # connected, unreachable, refused, off (no bot) or unknown
             "last_tick_seconds_ago": tick_age,
             "overdue_reminders": overdue,
             "messages": messages,                                     # counts only: waiting, failed, refused

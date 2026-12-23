@@ -158,5 +158,5 @@ def test_bot_registers_handlers_without_network():
     from bot.core import Engine
     app = Application.builder().token("123456:TEST").build()
     engine = Engine(CLINIC, Storage(":memory:"))
-    TelegramChannel(engine, dispatcher_for(engine)).register(app, run_jobs=False)
+    TelegramChannel(engine, dispatcher_for(engine)).register(app)
     assert sum(len(h) for h in app.handlers.values()) == 2   # buttons + messages; the engine does the routing

@@ -42,8 +42,10 @@ def _locales() -> dict[str, dict]:
 class AdminApp:
     def __init__(self, store: SettingsStore, auth: Auth, *, site_dir: Path, uploads_dir: Path,
                  health: Callable[[], dict] | None = None, secure_cookie: bool = False, chat=None,
-                 db: Storage | None = None, clock: Callable[[], datetime] | None = None, engine=None, send=None):
+                 db: Storage | None = None, clock: Callable[[], datetime] | None = None, engine=None, send=None,
+                 setup=None):
         self.store, self.auth = store, auth
+        self.setup = setup                    # SetupApp while no Telegram bot is connected
         self.desk = Desk(db, engine, send)    # Bookings page: read-only without the engine (python -m bot web)
         self.db = db                          # the bot's database for the Overview, or None (web-only mode without one)
         self.clock = clock                    # tests pass a fixed time; otherwise the clinic's local time
@@ -87,6 +89,7 @@ class AdminApp:
     @web.middleware
     async def security(self, request: web.Request, handler):
         is_admin = request.path.startswith("/admin")
+        private = is_admin or request.path == "/setup"
         if is_admin and request.path != "/admin/login":
             sid = request.cookies.get(COOKIE)
             if not self.auth.session(sid):
@@ -101,7 +104,7 @@ class AdminApp:
         resp = await handler(request)
         if resp.prepared:                     # a stream (website chat) sets its own headers before it starts
             return resp
-        return self._headers(resp, is_admin)
+        return self._headers(resp, private)
 
     @staticmethod
     def _headers(resp: web.StreamResponse, admin: bool) -> web.StreamResponse:
@@ -486,6 +489,8 @@ class AdminApp:
         if self.chat is not None:
             from .chat import ChatRoutes
             ChatRoutes(self.chat).register(app)
+        if self.setup is not None:
+            self.setup.register(app)
         app.router.add_get("/", self.index)
         if self.site_dir.is_dir():
             app.router.add_static("/", self.site_dir, show_index=False, follow_symlinks=False)

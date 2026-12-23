@@ -7,11 +7,13 @@ from datetime import datetime, timedelta
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from bot.admin.auth import Auth
 from bot.admin.secrets import ClaimCode, Secrets
 from bot.admin.store import SettingsStore
 from bot.config import load_clinic
 from bot.core import Engine, Incoming
 from bot.storage import Storage
+from bot.web.server import AdminApp
 from bot.web.setup import SetupApp
 
 TOKEN = "123456789:" + "A" * 35
@@ -59,10 +61,13 @@ def test_setup_page_connects_the_bot(tmp_path):
     secrets = Secrets(tmp_path / "secrets.json")
     setup = SetupApp(store, secrets, get_me=fake_get_me, on_done=lambda: done.append(1))
 
+    app = AdminApp(store, Auth(), site_dir=tmp_path / "site", uploads_dir=tmp_path / "up", setup=setup).app()
+
     async def scenario():
-        async with TestClient(TestServer(setup.app())) as c:
+        async with TestClient(TestServer(app)) as c:
             assert (await c.get("/setup?code=guess")).status == 403
-            assert (await c.get(f"/setup?code={setup.code}")).status == 200
+            r = await c.get(f"/setup?code={setup.code}")
+            assert r.status == 200 and r.headers["Referrer-Policy"] == "no-referrer" and r.headers["Cache-Control"] == "no-store"
             r = await c.post("/setup", data={"code": setup.code, "token": "not a token"})
             assert r.status == 400 and "does not look like" in await r.text()
             r = await c.post("/setup", data={"code": setup.code, "token": "123456789:" + "B" * 35})

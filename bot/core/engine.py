@@ -1122,6 +1122,17 @@ class Engine:
                       grace=(end + timedelta(days=GRACE_DAYS)).strftime("%d.%m.%Y"))
         return [Outbound(ch, chat, Reply(body)) for ch, chat in self.owners]
 
+    def morning_due(self) -> list[Outbound]:
+        """The morning summary, once a day at `daily_summary_time`, or up to an hour later when the bot was not running."""
+        hm, now = self.c["booking"].get("daily_summary_time"), self.now()
+        if not hm or not self.owners or self.db.note("morning_summary") == now.date().isoformat():
+            return []
+        at = datetime.combine(now.date(), datetime.strptime(hm, "%H:%M").time())
+        if not at <= now < at + timedelta(hours=1):
+            return []
+        self.db.set_note("morning_summary", now.date().isoformat())
+        return self.morning_summary()
+
     def morning_summary(self) -> list[Outbound]:
         today = self.now().date()
         body = self.t(self.owner_lang, "owner_morning") + "\n\n" + self.day_text(today)

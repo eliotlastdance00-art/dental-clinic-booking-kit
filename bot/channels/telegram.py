@@ -1,9 +1,6 @@
 """Telegram adapter (python-telegram-bot 22): updates -> Incoming, Reply -> messages."""
 from __future__ import annotations
 
-import logging
-from datetime import time as dtime
-
 from telegram import (InlineKeyboardButton, InlineKeyboardMarkup, InputFile, KeyboardButton, ReplyKeyboardMarkup,
                       ReplyKeyboardRemove, Update)
 from telegram.constants import ParseMode
@@ -14,7 +11,6 @@ from ..core.engine import Engine
 from ..core.messages import Incoming, Outbound, Reply, Turn
 from . import ChannelDown, Dispatcher, Undeliverable
 
-log = logging.getLogger("dental-bot")
 NAME = "telegram"
 
 
@@ -41,7 +37,7 @@ class TelegramChannel:
     def __init__(self, engine: Engine, dispatcher: Dispatcher):
         self.engine = engine
         self.dispatcher = dispatcher
-        self.bot = None
+        self.bot = None                        # set by TelegramLink once Telegram has answered
         dispatcher.add(self)
 
     # ---------- sending ----------
@@ -60,6 +56,8 @@ class TelegramChannel:
         return self.engine.db.get_lang(f"{NAME}:{chat_id}") or self.engine.c["default_language"]
 
     async def send(self, out: Outbound) -> None:
+        if self.bot is None:
+            raise ChannelDown("not connected yet")
         try:
             await self._send_reply(int(out.chat), out.reply)
         except Forbidden as e:                           # the patient blocked the bot or left Telegram
@@ -108,24 +106,6 @@ class TelegramChannel:
         await self.render(update, turn)
         await self.dispatcher.deliver({(o.channel, o.chat) for o in turn.pushes})
 
-    async def _tick(self, context: ContextTypes.DEFAULT_TYPE) -> None:
-        self.dispatcher.collect(self.engine.tick)
-        await self.dispatcher.deliver()
-
-    async def _morning(self, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await self.dispatcher.send_all(self.engine.morning_summary())
-
-    def register(self, app: Application, run_jobs: bool = True) -> None:
-        self.bot = app.bot
+    def register(self, app: Application) -> None:
         app.add_handler(CallbackQueryHandler(self.on_update))
         app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL, self.on_update))
-        if not run_jobs:
-            return
-        if app.job_queue:
-            app.job_queue.run_repeating(self._tick, interval=60, first=10)
-            hm = self.engine.c["booking"].get("daily_summary_time")
-            if hm and self.engine.owners:
-                h, m = map(int, hm.split(":"))
-                app.job_queue.run_daily(self._morning, time=dtime(h, m, tzinfo=self.engine.tz))
-        else:
-            log.warning("JobQueue not available: install python-telegram-bot[job-queue] for reminders")
