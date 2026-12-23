@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from bot import usage
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel
 from bot.config import load_clinic, resolve
 from bot.core import Engine, Incoming
@@ -16,6 +15,7 @@ from bot.core.health import Health
 from bot.storage import Storage
 from bot.web import views
 from bot.web.overview import overview
+from helpers import dispatcher_for
 
 MON_10 = datetime(2030, 1, 7, 10, 0)
 
@@ -80,7 +80,7 @@ def test_reminders_and_recalls_are_counted():
 
 def test_website_chat_visitors_are_counted():
     e = engine()
-    chat = WebChatChannel(e, Dispatcher())
+    chat = WebChatChannel(e, dispatcher_for(e))
     for i in range(3):
         token, _ = chat.new_visitor(f"203.0.113.{i}")
     asyncio.run(chat.handle(token, {"text": "hi"}, "203.0.113.2"))       # a known visitor is not a new chat

@@ -4,6 +4,7 @@ Texts use a small HTML subset (<b>, <i>) that adapters convert for their channel
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,8 @@ class Outbound:
     channel: str
     chat: str
     reply: Reply
+    until: datetime | None = None   # useless from then on (clinic time), if it could not be sent before
+    appt: int | None = None         # only useful while this appointment is booked
 
 
 @dataclass

@@ -12,7 +12,7 @@ from .storage import Storage
 log = logging.getLogger("dental-bot")
 
 # bookings: made by patients, also those cancelled later. chats: new visitors of the website chat.
-# reminders, recalls: messages handed to Telegram or the website chat (delivery is not confirmed by either).
+# reminders, recalls: messages made for patients; those that could not be sent are in the health report (bot/send_queue.py).
 KINDS = ("bookings", "chats", "reminders", "recalls")
 
 

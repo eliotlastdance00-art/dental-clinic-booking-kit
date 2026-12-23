@@ -10,12 +10,12 @@ from aiohttp.test_utils import TestClient, TestServer
 from bot.admin import forms as F
 from bot.admin.auth import Auth
 from bot.admin.store import SettingsStore
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel
 from bot.config import ConfigError, load_clinic, resolve, validate
 from bot.core.plans import web_chat_on, web_chat_settings
 from bot.web.server import AdminApp
 from bot.storage import Storage
+from helpers import dispatcher_for
 from test_webchat import Clock, Sent
 
 
@@ -60,7 +60,7 @@ def test_admin_change_is_live_without_a_restart(tmp_path):
     """Save in the admin panel → the running engine reloads → the chat API and the greeting change at once."""
     store = SettingsStore(path=tmp_path / "doctor.json")
     engine = Clock(store.resolved(), Storage(":memory:"), owners=[("telegram", "900")])
-    dispatcher = Dispatcher()
+    dispatcher = dispatcher_for(engine)
     dispatcher.add(Sent())
     chat = WebChatChannel(engine, dispatcher)
     rebuilt = []
@@ -101,7 +101,7 @@ def test_doctors_greeting_is_escaped_and_only_on_the_website(tmp_path):
     c = copy.deepcopy(load_clinic())
     c["web_chat"] = {"enabled": True, "greeting": {"en": "Hi! I am <b>Leyla</b>.\nBook below.", "ru": "Здравствуйте!", "tk": "Salam!"}}
     engine = Clock(c, Storage(":memory:"))
-    dispatcher = Dispatcher()
+    dispatcher = dispatcher_for(engine)
     chat = WebChatChannel(engine, dispatcher)
     html = _greeting(engine, chat)
     assert html.startswith("Hi! I am &lt;b&gt;Leyla&lt;/b&gt;.\nBook below.")

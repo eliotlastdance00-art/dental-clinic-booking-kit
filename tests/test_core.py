@@ -9,7 +9,7 @@ import pytest
 from bot.config import ROOT, ConfigError, load_clinic, validate
 from bot.slots import bookable_days, candidate_starts, free_starts
 from bot.storage import Storage
-from helpers import general_clinic
+from helpers import dispatcher_for, general_clinic
 
 CLINIC = general_clinic()
 MONDAY = date(2030, 1, 7)   # a Monday
@@ -154,9 +154,9 @@ def test_phone_cleaning():
 
 def test_bot_registers_handlers_without_network():
     from telegram.ext import Application
-    from bot.channels import Dispatcher
     from bot.channels.telegram import TelegramChannel
     from bot.core import Engine
     app = Application.builder().token("123456:TEST").build()
-    TelegramChannel(Engine(CLINIC, Storage(":memory:")), Dispatcher()).register(app, run_jobs=False)
+    engine = Engine(CLINIC, Storage(":memory:"))
+    TelegramChannel(engine, dispatcher_for(engine)).register(app, run_jobs=False)
     assert sum(len(h) for h in app.handlers.values()) == 2   # buttons + messages; the engine does the routing

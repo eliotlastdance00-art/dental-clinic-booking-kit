@@ -20,6 +20,7 @@ from .config import ROOT, ConfigError, load_clinic
 from .core import Engine
 from .core.health import Health
 from .plan_file import PlanFile, PlanWatch
+from .send_queue import SendQueue
 from .storage import Storage
 
 log = logging.getLogger("dental-bot")
@@ -185,7 +186,7 @@ def main() -> None:
         return
     engine = build_engine()
     health = Health(engine)
-    dispatcher = Dispatcher()
+    dispatcher = Dispatcher(SendQueue(engine.db, engine.now))
     web = None
     if os.getenv("WEB_PORT", "").strip():
         from .channels.webchat import WebChatChannel

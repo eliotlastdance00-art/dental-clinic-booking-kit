@@ -6,11 +6,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel, hash_token
 from bot.config import ConfigError, load_clinic, resolve, validate
 from bot.core import Engine, Incoming
 from bot.storage import Storage
+from helpers import dispatcher_for
 
 OWNER = ("telegram", "900")
 MON_10 = datetime(2030, 1, 7, 10, 0)    # Monday, open
@@ -236,7 +236,7 @@ def test_website_questions_and_unfinished_bookings_reach_the_doctor():
     c = resolve(raw)
     validate(c)
     e = Clock(c, Storage(":memory:"), owners=[OWNER])
-    d = Dispatcher()
+    d = dispatcher_for(e)
     doctor = Sent()
     d.add(doctor)
     chat = WebChatChannel(e, d)

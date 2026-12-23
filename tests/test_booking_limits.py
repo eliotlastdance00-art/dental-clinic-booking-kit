@@ -7,11 +7,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel, hash_token
 from bot.config import ConfigError, load_clinic, validate
 from bot.core import Engine, Incoming
 from bot.storage import BookingLimit, Storage, phone_key
+from helpers import dispatcher_for
 
 OWNER = ("telegram", "900")
 
@@ -103,7 +103,7 @@ def test_phone_numbers_have_one_form(raw, key):
 
 
 def _web(e):
-    d = Dispatcher()
+    d = dispatcher_for(e)
     return WebChatChannel(e, d, new_per_ip=1000)
 
 

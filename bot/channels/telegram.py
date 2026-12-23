@@ -7,11 +7,12 @@ from datetime import time as dtime
 from telegram import (InlineKeyboardButton, InlineKeyboardMarkup, InputFile, KeyboardButton, ReplyKeyboardMarkup,
                       ReplyKeyboardRemove, Update)
 from telegram.constants import ParseMode
+from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter
 from telegram.ext import Application, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
 from ..core.engine import Engine
 from ..core.messages import Incoming, Outbound, Reply, Turn
-from . import Dispatcher
+from . import ChannelDown, Dispatcher, Undeliverable
 
 log = logging.getLogger("dental-bot")
 NAME = "telegram"
@@ -59,7 +60,19 @@ class TelegramChannel:
         return self.engine.db.get_lang(f"{NAME}:{chat_id}") or self.engine.c["default_language"]
 
     async def send(self, out: Outbound) -> None:
-        await self._send_reply(int(out.chat), out.reply)
+        try:
+            await self._send_reply(int(out.chat), out.reply)
+        except Forbidden as e:                           # the patient blocked the bot or left Telegram
+            raise Undeliverable(type(e).__name__) from e
+        except BadRequest as e:                          # a NetworkError too, so it comes before that
+            if "chat not found" in str(e).lower():
+                raise Undeliverable(type(e).__name__) from e
+            raise                                        # a malformed message is our mistake: it shows up as failed
+        except RetryAfter as e:
+            wait = e.retry_after                         # seconds, or a timedelta (python-telegram-bot changes this)
+            raise ChannelDown(type(e).__name__, wait.total_seconds() if hasattr(wait, "total_seconds") else wait) from e
+        except (NetworkError, InvalidToken) as e:
+            raise ChannelDown(type(e).__name__) from e
 
     async def render(self, update: Update, turn: Turn) -> None:
         chat_id = update.effective_chat.id
@@ -91,11 +104,13 @@ class TelegramChannel:
             if msg is None or not (msg.text or "").startswith("/"):
                 return
         turn = self.engine.handle(to_incoming(update))
+        self.dispatcher.put(turn.pushes)       # first: the answer to the patient may fail
         await self.render(update, turn)
-        await self.dispatcher.send_all(turn.pushes)
+        await self.dispatcher.deliver({(o.channel, o.chat) for o in turn.pushes})
 
     async def _tick(self, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await self.dispatcher.send_all(self.engine.tick())
+        self.dispatcher.collect(self.engine.tick)
+        await self.dispatcher.deliver()
 
     async def _morning(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.dispatcher.send_all(self.engine.morning_summary())

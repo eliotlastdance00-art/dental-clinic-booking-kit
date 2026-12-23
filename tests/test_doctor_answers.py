@@ -6,12 +6,12 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from bot.channels import Dispatcher
 from bot.channels.webchat import WebChatChannel, hash_token, reply_json
 from bot.config import ConfigError, load_clinic, resolve, validate
 from bot.core import Engine, Incoming
 from bot.core.messages import Reply
 from bot.storage import Storage
+from helpers import dispatcher_for
 
 OWNER = ("telegram", "900")
 
@@ -41,7 +41,7 @@ def setup():
     c = resolve(raw)
     validate(c)
     e = Clock(c, Storage(":memory:"), owners=[OWNER])
-    d = Dispatcher()
+    d = dispatcher_for(e)
     tg = Doctor()
     d.add(tg)
     return e, WebChatChannel(e, d), tg, d

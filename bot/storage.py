@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -129,9 +130,23 @@ CREATE TABLE IF NOT EXISTS outbox (
     payload    TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS send_queue (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,  -- messages on their way to a messenger, see bot/send_queue.py
+    channel    TEXT NOT NULL,
+    chat_key   TEXT NOT NULL,              -- erased with the payload when the message is given up
+    payload    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    until      TEXT NOT NULL,              -- useless from then on
+    next_at    TEXT NOT NULL,              -- not tried before
+    tries      INTEGER NOT NULL DEFAULT 0,
+    appt_id    INTEGER,                    -- dropped when this appointment is no longer booked
+    state      TEXT NOT NULL DEFAULT 'waiting', -- 'waiting' | 'failed' | 'refused'; a sent message is deleted
+    ended_at   TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_appt_start ON appointments (start);
 CREATE INDEX IF NOT EXISTS idx_appt_user ON appointments (user_id, start);
 CREATE INDEX IF NOT EXISTS idx_outbox_chat ON outbox (channel, chat_key, id);
+CREATE INDEX IF NOT EXISTS idx_send_queue ON send_queue (state, channel, chat_key, id);
 """
 
 
@@ -147,6 +162,21 @@ class Storage:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self._migrate()
+
+    @contextmanager
+    def transaction(self):
+        """All changes inside are saved together, or none. Inside another transaction it is part of that one.
+        No `await` inside: other tasks share this connection."""
+        if self.db.in_transaction:
+            yield
+            return
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        self.db.execute("COMMIT")
 
     def _migrate(self) -> None:
         """Add columns introduced after the first release (safe to run on every start)."""
