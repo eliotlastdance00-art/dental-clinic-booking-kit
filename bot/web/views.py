@@ -20,109 +20,128 @@ Get = Callable[[str, str], str]
 Errors = dict[str, str]
 
 CSS = """
-:root{--bg:#F7F9FA;--surface:#fff;--ink:#17202B;--muted:#5B6878;--primary:#0E7C74;--primary-strong:#0A5F59;--line:#DDE4E9;
---control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:12px;--s:16px}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+/* One standard for every page:
+   1. the label is always above its field, the hint and the error always below it (.field, .lang);
+   2. only things you type in or press have a box; sections are a heading, space and a thin line (.card);
+   3. a field is as wide as its content needs (.field--xs / --s / --m, otherwise the text column). */
+:root{--bg:#fff;--tint:#F2F6F7;--ink:#17202B;--muted:#5B6878;--primary:#0E7C74;--primary-strong:#0A5F59;--primary-soft:#DDEFEC;--line:#DDE4E9;
+--control:#6B7787;--danger:#B42318;--danger-soft:#FEF3F2;--ok:#067647;--ok-soft:#ECFDF3;--r:8px;--s:16px;--col:640px}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
-.top{background:var(--surface);border-bottom:1px solid var(--line)}
-.top__row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:1200px;margin:0 auto;padding:10px var(--s)}
+h1{font-size:28px;line-height:1.2;margin:0 0 24px}h2{font-size:20px;line-height:1.3;margin:0 0 12px}h3{font-size:16px;margin:24px 0 8px}
+p{margin:0 0 12px}.hint{color:var(--muted);font-size:14px}.err{color:var(--danger);font-size:14px;font-weight:600}
+/* frame */
+html{scroll-padding-top:80px}.top{position:sticky;top:0;z-index:5;height:65px;background:var(--bg);border-bottom:1px solid var(--line)}
+.top__row{display:flex;align-items:center;gap:16px;padding:10px 24px}
 .top__name{font-weight:700;margin-right:auto;min-width:0;overflow-wrap:anywhere}
-.top__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.langsw{display:flex;gap:4px;align-items:center;margin:0}.langsw__label{font-size:14px;color:var(--muted);margin-right:2px}
-.langsw button{min-height:40px;min-width:44px;padding:0 10px;border-radius:8px;border:1px solid var(--control);background:#fff;color:var(--ink);font:600 15px system-ui,sans-serif;cursor:pointer}
-.langsw button[aria-current=true]{background:var(--primary);border-color:var(--primary);color:#fff}
-.shell{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;max-width:1200px;margin:0 auto;padding:0 var(--s)}
-.side{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding:var(--s) 0}
-.nav__title{margin:18px 0 6px 12px;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.nav__title:first-child{margin-top:4px}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.tools form{margin:0}
+.langsw{display:flex;gap:4px;align-items:center}.langsw__label{font-size:14px;color:var(--muted);margin-right:4px}
+.langsw button{min-height:44px;min-width:44px;padding:0 10px;border-radius:var(--r);border:1px solid transparent;background:none;color:var(--ink);font:600 15px system-ui,sans-serif;cursor:pointer}
+.langsw button:hover{background:var(--tint)}.langsw button[aria-current=true]{background:var(--primary-soft);color:var(--primary-strong)}
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr)}
+.side{position:sticky;top:65px;align-self:start;height:calc(100vh - 65px);overflow-y:auto;padding:20px 12px;background:var(--tint);border-right:1px solid var(--line)}
+.nav__title{margin:20px 0 4px 12px;font-size:14px;color:var(--muted)}.nav__title:first-child{margin-top:0}
 .nav ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:16px}
-.nav a:hover{background:#EEF3F5}.nav a[aria-current=page]{background:var(--primary);color:#fff;font-weight:600}
+.nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:var(--r);color:var(--ink);text-decoration:none}
+.nav a:hover{background:#E4ECEE}.nav a[aria-current=page]{background:var(--primary-soft);color:var(--primary-strong);font-weight:700}
 .mbar{display:none}
-.ltabs{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:var(--s)}
-.ltabs__row{display:flex;flex-wrap:wrap;gap:6px}.ltabs .hint{margin:8px 0 0}
-.ltab{display:inline-flex;flex-direction:column;align-items:flex-start;min-height:48px;min-width:88px;padding:6px 12px;border-radius:8px;
-border:1px solid var(--control);background:#fff;color:var(--ink);font:inherit;cursor:pointer;text-align:left}
-.ltab__code{font-weight:700;font-size:15px}.ltab__note{font-size:13px;color:var(--muted)}
-.ltab[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff}.ltab[aria-pressed=true] .ltab__note{color:#fff}
-.ltabs__copy{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-main{min-width:0;padding:var(--s) 0 calc(var(--s)*2)}
+main{min-width:0;width:100%;max-width:calc(var(--col) + 96px);padding:32px 48px 48px}.wide{max-width:1056px}
 @media (max-width:899.98px){
-.shell{display:block;padding:0}.side{display:none}main{padding:var(--s)}
-.mbar{display:block;position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
-.mbar details{margin:0}.mbar summary{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px var(--s);cursor:pointer;list-style:none}
+.top{display:none}.shell{display:block}.side{display:none}main,.wide{max-width:none;padding:20px var(--s) 32px}h1{font-size:24px}
+.mbar{display:block;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.mbar details{margin:0}.mbar summary{display:flex;align-items:center;gap:12px;min-height:56px;padding:4px var(--s);cursor:pointer;list-style:none}
 .mbar summary::-webkit-details-marker{display:none}
 .mbar__here{font-weight:700;margin-right:auto;min-width:0;overflow-wrap:anywhere}
-.mbar__btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;border-radius:8px;border:1px solid var(--control);font-weight:600;background:#fff}
+.mbar__btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--r);border:1px solid var(--control);font-weight:600}
 .mbar details[open] .mbar__btn{background:var(--ink);border-color:var(--ink);color:#fff}
-.mbar .nav{padding:0 var(--s) var(--s);max-height:calc(100vh - 56px);overflow-y:auto;border-top:1px solid var(--line)}
+.mbar__panel{padding:12px var(--s) 20px;max-height:calc(100vh - 56px);overflow-y:auto;border-top:1px solid var(--line)}
+.mbar .tools{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.mbar .langsw{flex-basis:100%}
 }
-h1{font-size:26px;margin:8px 0 16px}h2{font-size:19px;margin:24px 0 8px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--s);margin-bottom:var(--s)}
-.flash{padding:12px var(--s);border-radius:var(--r);margin-bottom:var(--s);font-weight:600}
-.flash--ok{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}
-.field{display:grid;gap:4px;margin-bottom:14px}.field label,.legend{font-weight:600;font-size:15px}
-.hint{color:var(--muted);font-size:14px}.err{color:var(--danger);font-size:14px;font-weight:600}
-input[type=text],input[type=tel],input[type=url],input[type=number],input[type=time],input[type=date],input[type=file],select,textarea{width:100%;min-height:44px;padding:8px 10px;
-border:1px solid var(--control);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:84px}
-[aria-invalid=true]{border-color:var(--danger);border-width:2px}
-.langs{display:grid;gap:8px}.langs .lang{display:grid;grid-template-columns:2.5em 1fr;gap:8px;align-items:start}.lang span{padding-top:10px;color:var(--muted);font-weight:600}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row3{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid transparent;
-font:600 17px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--primary{background:var(--primary);color:#fff}.btn--secondary{background:#fff;color:var(--ink);border-color:var(--control)}
-.btn--small{min-height:44px;padding:0 14px;font-size:15px}.top .btn--small{white-space:nowrap;padding:0 10px;font-size:14px}
-.btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
-.sticky{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;
-gap:8px 14px;align-items:center}.card .sticky{position:static;background:transparent;padding-bottom:0}.save-note{font-weight:600;font-size:15px}
-.save-note--ok{color:var(--ok)}.save-note--error{color:var(--danger)}
-details.item{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px}
-details.item>summary{display:flex;gap:12px;padding:12px var(--s);cursor:pointer;min-height:48px;align-items:center;list-style:none}
-details.item>summary::-webkit-details-marker{display:none}.item__name{flex:1;font-weight:600;overflow-wrap:anywhere}
+/* fields */
+.field,.lang{margin:0 0 24px;min-width:0;max-width:var(--col);border:0;padding:0}
+.field>label:not(.check),.lang>label,.legend{display:block;padding:0;margin:0 0 6px;font-weight:600;font-size:15px;line-height:22px}
+.lmark{margin-left:4px;color:var(--muted);font-weight:400}
+.field>.hint,.field>.err,.lang>.hint,.lang>.err{display:block;margin:6px 0 0}
+.field--m>input,.field--m>select{max-width:352px}.field--s>input{max-width:176px}.field--xs>input{max-width:112px}
+.hint+.field{margin-top:24px}@media(max-width:480px){.field--m>input,.field--m>select{max-width:none}}
+.fields{display:flex;flex-wrap:wrap;gap:0 16px;max-width:var(--col)}.fields>.field{flex:none}.fields>.field--s{width:176px}.fields>.field--xs{width:112px}
+input[type=text],input[type=tel],input[type=url],input[type=number],input[type=date],input[type=file],select,textarea{display:block;width:100%;height:44px;padding:8px 12px;
+border:1px solid var(--control);border-radius:var(--r);font:inherit;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}
+input[type=file]{height:auto;padding:9px 12px}textarea{height:auto;min-height:104px;resize:vertical}input[readonly]{background:var(--tint)}
+input[type=number]{-moz-appearance:textfield}input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+select{padding-right:36px;background:#fff linear-gradient(45deg,transparent 50%,var(--muted) 50%) no-repeat right 18px center/6px 6px;
+background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(-45deg,transparent 50%,var(--muted) 50%);background-position:right 19px center,right 13px center}
+[aria-invalid=true]{border-color:var(--danger)!important;box-shadow:0 0 0 1px var(--danger)}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:400;cursor:pointer}.check input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--primary)}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:var(--r);border:1px solid transparent;
+font:600 16px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--small{padding:0 14px;font-size:15px}
+.btn--primary{background:var(--primary);color:#fff}.btn--primary:hover{background:var(--primary-strong)}
+.btn--secondary{background:#fff;color:var(--ink);border-color:var(--control)}.btn--secondary:hover{background:var(--tint)}
+.btn--danger{background:var(--danger);color:#fff}.btn--danger-soft{background:#fff;color:var(--danger);border-color:var(--danger)}.btn--danger-soft:hover{background:var(--danger-soft)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}
+.sticky{position:sticky;bottom:0;z-index:4;max-width:var(--col);background:var(--bg);padding:12px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.card .sticky{position:static;border:0;padding:0}.save-note{font-weight:600;font-size:15px}.save-note--ok{color:var(--ok)}.save-note--error{color:var(--danger)}
+/* sections and messages */
+.card{max-width:var(--col);padding:24px 0;border-top:1px solid var(--line)}.wide .card{max-width:none}h1+.card,.flash+.card{border-top:0;padding-top:0}.card>:last-child{margin-bottom:0}
+form>h2{padding-top:24px;border-top:1px solid var(--line);max-width:var(--col)}
+.flash,.notice,.undo-bar{max-width:var(--col);padding:12px var(--s);border-radius:var(--r);margin-bottom:24px}.flash{font-weight:600}.wide .flash,.wide .notice{max-width:none}
+.flash--ok,.undo-bar{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}.notice{background:#FFF6E0}
+.undo-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0}
+.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:16px}
+/* language tabs */
+.ltabs{max-width:var(--col);margin-bottom:24px}.ltabs__row{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.ltab{min-height:52px;padding:6px 14px;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;background:none;color:var(--ink);font:inherit;cursor:pointer;text-align:left}
+.ltab:hover{background:var(--tint)}.ltab__code{display:block;font-weight:700;font-size:15px;line-height:20px}.ltab__note{display:block;font-size:13px;line-height:18px;color:var(--muted)}
+.ltab[aria-pressed=true]{border-bottom-color:var(--primary)}.ltab[aria-pressed=true] .ltab__code{color:var(--primary-strong)}
+.ltabs__copy{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+/* editable lists */
+.items{max-width:var(--col);border-bottom:1px solid var(--line);margin-bottom:var(--s)}details.item{border-top:1px solid var(--line)}
+details.item>summary{display:flex;gap:16px;padding:10px 0;cursor:pointer;min-height:52px;align-items:center;list-style:none}
+details.item>summary::-webkit-details-marker{display:none}.item__name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}details.item>summary:hover .item__name{color:var(--primary-strong)}
 .item__meta{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 details.item>summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);
-transform:rotate(45deg);margin:-4px 4px 0 2px;flex:none;transition:transform .15s}details.item[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
-.item__body{padding:0 var(--s) var(--s)}.item__tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.item__add{margin:4px 0 var(--s);gap:6px}.btn--danger-soft{background:var(--danger-soft);color:var(--danger);border-color:#F4C7C3}
-.undo-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;background:var(--ok-soft);color:var(--ok);border-radius:var(--r);padding:8px 12px;margin-bottom:var(--s)}
-.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0}.check{display:flex;gap:8px;align-items:center;min-height:44px}.check input{width:20px;height:20px}
-.hours td,.hours th{padding:6px 4px;text-align:left}.hours{width:100%;border-collapse:collapse}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
-.stat b{display:block;font-size:22px}
-.ov h2{margin:0 0 10px;font-size:20px}.ov h3{margin:16px 0 8px;font-size:17px}.ov__grid{display:grid;gap:var(--s)}
-@media(min-width:1100px){.ov__grid{grid-template-columns:1fr 1fr;align-items:start}.ov__grid .card{margin-bottom:0}.ov__grid{margin-bottom:var(--s)}}
-.ov__list{list-style:none;margin:0;padding:0}.ov__list li{display:grid;grid-template-columns:3.4em 1fr;gap:4px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
-.ov__list li:first-child{border-top:0}.ov__time{font-variant-numeric:tabular-nums}
-.ov__list--q li{display:block}.ov__list--q p{margin:4px 0 0;overflow-wrap:anywhere}
-.ov__next{margin:12px 0 0}.ov__empty{margin:0}.badge{display:inline-block;min-width:1.6em;padding:0 6px;border-radius:999px;background:var(--primary);color:#fff;font-size:14px;text-align:center;vertical-align:middle}
-.ov__scroll{overflow-x:auto}.ov__table{border-collapse:collapse;width:100%}.ov__table th,.ov__table td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
+transform:rotate(45deg);margin:-4px 6px 0 0;flex:none}details.item[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+.item__body{padding:8px 0 24px}.item__tools{display:flex;flex-wrap:wrap;gap:8px}.item__add{gap:6px;margin-bottom:32px}
+/* hours */
+.hdays{max-width:var(--col);margin-bottom:12px}.hhead{display:none}
+.hday{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-top:1px solid var(--line)}
+.hday__name{display:flex;flex:1 0 100%;align-items:center;gap:16px}.hday__name b{min-width:3.5em}
+.hday__label{display:block;margin-bottom:6px;font-weight:600;font-size:15px;line-height:22px}
+.hrange{display:flex;align-items:center;gap:6px}input.hm{width:72px;padding:8px 4px;text-align:center;font-variant-numeric:tabular-nums}.hday>.err{flex-basis:100%}
+@media(min-width:700px){.hhead,.hday{display:grid;grid-template-columns:240px 164px 164px;gap:0 24px;align-items:center;padding:8px 0}
+.hhead{font-weight:600;font-size:15px;border:0}.hday .hday__label{display:none}.hday>.err{grid-column:2/-1;padding-top:6px}}
+.hday:has(.hclosed input:checked) .hday__times{display:none}.hday:has(.hclosed input:checked) b{color:var(--muted)}
+form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:checked)) .hsame{display:none}
+.hsame{margin-top:8px}.hsame .hint{margin-top:8px}.hbreaks{max-width:var(--col);margin-bottom:24px}
+.hoffs{max-width:var(--col);margin-bottom:12px}.hoff{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;padding:16px 0;border-top:1px solid var(--line)}
+.hoff .field{margin:0}.hoff__note,.hoff>.check,.hoff>.err{grid-column:1/-1}
+@media(min-width:700px){.hoff{grid-template-columns:148px 148px 1fr 96px}.hoff__note,.hoff>.check{grid-column:auto}.hoff>.check{margin-top:28px}}
+/* overview */
+.ov__grid{display:grid}@media(min-width:1100px){.ov__grid{grid-template-columns:1fr 1fr;gap:56px}.ov__grid .card{border-top:0;padding-top:0}}
+.ov__list,.bk__list,.bk__log{list-style:none;margin:0;padding:0}.ov__list li{display:grid;grid-template-columns:3.4em 1fr;gap:4px 12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)}
+.ov__list li:first-child{border-top:0;padding-top:0}.ov__time{font-variant-numeric:tabular-nums}.ov__list .hint{display:block}
+.ov__list--q li{display:block}.ov__list--q p{margin:4px 0 0;overflow-wrap:anywhere}.ov__next{margin:16px 0 0}
+.badge{display:inline-block;min-width:1.7em;padding:0 6px;border-radius:999px;background:var(--primary);color:#fff;font-size:14px;text-align:center;vertical-align:middle}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 24px;margin-bottom:16px}.stat{display:flex;flex-direction:column;justify-content:space-between}.stat b{font-size:28px;line-height:1.3;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.stats{grid-template-columns:1fr 1fr}}
+.ov__scroll{overflow-x:auto}.ov__table{border-collapse:collapse;width:100%}.ov__table th,.ov__table td{text-align:left;padding:10px 0 10px 12px;border-top:1px solid var(--line)}.ov__table th:first-child{padding-left:0}
 .ov__table td,.ov__table thead th+th{text-align:right;font-variant-numeric:tabular-nums}.ov__table thead th{border-top:0;color:var(--muted);font-size:14px}
 .ov__table tbody th{overflow-wrap:anywhere}.ov__table tbody th .hint{display:block;font-weight:400}
-@media(max-width:480px){.ov__table{font-size:15px}.ov__table thead th{font-size:13px}}
-.ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
-.ov__foot form{margin:0}
-.bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:var(--s)}.bk__pick{display:flex;gap:6px;align-items:center;font-size:15px}
-.bk__pick input{min-height:44px;width:auto}.bk__day h2{margin:0 0 8px;font-size:19px}.bk__day--empty{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:10px var(--s);margin-bottom:8px}.bk__day--empty h2{margin:0;font-size:17px}.bk__day--empty p{margin:0}.bk__list,.bk__log{list-style:none;margin:0;padding:0}
-.bk{padding:10px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:4px 0}.bk .actions{margin-top:6px}.bk form{margin:0}
-.bk__head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
-.st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--ink)}
-.st--confirmed,.st--visited{background:#E3F3EF;border-color:#9ED3C6;color:#0A5F59}.st--cancelled,.st--no_show{background:#FBEAEA;border-color:#E9B4B4;color:#8A1C1C}
-.st--to_mark,.st--not_confirmed{background:#FFF6E0;border-color:#EBCF8A;color:#6B4A00}
+.ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-top:16px;border-top:1px solid var(--line)}.ov__foot p,.ov__foot form{margin:0}
+/* bookings */
+.bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:32px}.bk__nav .field{margin:0;width:160px}
+.bk__day h2{margin-bottom:4px}.bk__day--empty{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:14px 0}.bk__day--empty h2{margin:0;font-size:16px}.bk__day--empty p{margin:0}
+.bk{display:grid;align-items:start;gap:8px 24px;padding:16px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:0}
+.bk__head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+@media(min-width:900px){.bk{grid-template-columns:112px minmax(0,1fr) auto}.bk__head{flex-direction:column;align-items:flex-start}.bk:has(.bk__cancel[open]) .actions{grid-column:2/-1}}
+.bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
+.st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;background:var(--tint)}
+.st--confirmed,.st--visited{background:#DDEFEC;color:#0A5F59}.st--cancelled,.st--no_show{background:#FBEAEA;color:#8A1C1C}.st--to_mark,.st--not_confirmed{background:#FFF1CC;color:#6B4A00}
 .bk__cancel summary{list-style:none;display:inline-flex}.bk__cancel summary::-webkit-details-marker{display:none}
-.bk__cancel[open]{flex-basis:100%}.bk__cancel form{margin-top:8px;display:grid;gap:6px;max-width:460px}.bk__cancel label{display:grid;gap:4px}
-.btn--danger{background:var(--danger);color:#fff}.notice{background:#FFF6E0;border:1px solid #EBCF8A;border-radius:var(--r);padding:10px 12px}
-.bk__log li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
-.bk__log li:first-child{border-top:0}
-.hdays{display:grid;gap:10px;margin-bottom:var(--s)}.hday{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px}
-.hday__name{display:flex;justify-content:space-between;align-items:center;gap:10px}.hday__name .check{margin:0}
-.hday__times{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.hday__label{min-width:6.5em;color:var(--muted);font-size:15px}
-input.hm{width:5.2em;text-align:center;font-variant-numeric:tabular-nums}
-@media(min-width:900px){.hday{grid-template-columns:11em 1fr 1fr;align-items:center}.hday>.err{grid-column:1/-1}}
-.hday:has(.hclosed input:checked) .hday__times{display:none}.hday:has(.hclosed input:checked){background:var(--bg)}
-form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:checked)) .hsame{display:none}
-@media(min-width:900px){form:has(#break_same:checked) .hday{grid-template-columns:11em 1fr}}
-.hsame{margin:8px 0 0}.hoffs{display:grid;gap:10px}.hoff{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;background:#fff;
-border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}.hoff label{display:grid;gap:4px;font-size:15px}.hoff input[type=date]{width:auto}
-.hoff__note{flex:1 1 14em}.hoff--new{border-style:dashed}.hoff .err{flex-basis:100%}.btn--small{min-height:44px;padding:6px 14px;font-size:15px}.preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:8px}
+.bk__cancel[open]{flex-basis:100%}.bk__cancel form{margin-top:16px}.bk__cancel .field{margin-bottom:12px}
+.bk__log li{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}.bk__log form{margin:0}
 """
 
 # The side menu: group titles without nesting, so every page stays one click away.
@@ -167,11 +186,24 @@ def _err(name: str, errors: Errors, t) -> str:
     return f'<span class="err" id="err-{e(name)}">{e(t("err_" + errors[name]))}</span>' if name in errors else ""
 
 
-def field(t, name: str, label: str, value: str, errors: Errors, kind: str = "text", hint: str | None = None, extra: str = "") -> str:
+def control(label: str, for_: str, tag: str, *, size: str = "", hint: str | None = None, err: str = "") -> str:
+    """The one way a field looks on every page: label above, then the field, then the hint and the error.
+    size: "" (the text column), "m" (a phone, a choice), "s" (a date, a price), "xs" (a year, minutes)."""
+    return (f'<div class="field{f" field--{size}" if size else ""}"><label for="{e(for_)}">{e(label)}</label>{tag}'
+            f'{f"<span class=hint>{e(hint)}</span>" if hint else ""}{err}</div>')
+
+
+def field(t, name: str, label: str, value: str, errors: Errors, kind: str = "text", hint: str | None = None, extra: str = "",
+          size: str = "") -> str:
     tag = (f'<textarea id="{e(name)}" name="{e(name)}"{_attr_err(name, errors)}{extra}>{e(value)}</textarea>' if kind == "textarea"
            else f'<input type="{kind}" id="{e(name)}" name="{e(name)}" value="{e(value)}"{_attr_err(name, errors)}{extra}>')
-    return (f'<div class="field"><label for="{e(name)}">{e(label)}</label>{tag}'
-            f'{f"<span class=hint>{e(hint)}</span>" if hint else ""}{_err(name, errors, t)}</div>')
+    return control(label, name, tag, size=size, hint=hint, err=_err(name, errors, t))
+
+
+def lang_field(lang: str, label: str, for_: str, tag: str, hint: str | None = None, err: str = "") -> str:
+    """The same field in one language; the language is part of the label. admin.js shows one language at a time."""
+    return (f'<div class="lang" data-lang="{lang}"><label for="{e(for_)}">{e(label)} <span class="lmark">{lang.upper()}</span></label>{tag}'
+            f'{f"<span class=hint>{e(hint)}</span>" if hint else ""}{err}</div>')
 
 
 def tri(t, prefix: str, label: str, langs: list[str], get: Get, errors: Errors, textarea: bool = False, hint: str | None = None) -> str:
@@ -180,9 +212,13 @@ def tri(t, prefix: str, label: str, langs: list[str], get: Get, errors: Errors, 
         name = f"{prefix}_{lang}"
         tag = (f'<textarea id="{name}" name="{name}"{_attr_err(name, errors)}>{e(get(name, ""))}</textarea>' if textarea
                else f'<input type="text" id="{name}" name="{name}" value="{e(get(name, ""))}"{_attr_err(name, errors)}>')
-        rows.append(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><div>{tag}{_err(name, errors, t)}</div></div>')
-    return (f'<fieldset class="field" style="border:0;padding:0;margin:0 0 14px"><legend class="legend">{e(label)}</legend>'
-            f'<div class="langs">{"".join(rows)}</div>{f"<span class=hint>{e(hint)}</span>" if hint else ""}</fieldset>')
+        rows.append(lang_field(lang, label, name, tag, hint, _err(name, errors, t)))
+    return "".join(rows)
+
+
+def choices(label: str, boxes: str, err: str = "") -> str:
+    """A group of checkboxes or radio buttons under one label."""
+    return f'<fieldset class="field"><legend class="legend">{e(label)}</legend>{boxes}{err}</fieldset>'
 
 
 SAVE_NOTE = "<!--save-note-->"      # layout() puts the page's saved / error message here too, next to the Save button
@@ -234,21 +270,23 @@ def flash_message(flash: tuple[str, str] | None, body: str) -> tuple[str, str]:
 
 def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en",
            langs: list[tuple[str, str]] | None = None) -> str:
-    """Header (doctor, panel language, site, log out), the grouped menu (side bar from 900 px, a sticky "Menu" bar
-    below that, which opens without JavaScript), and the page."""
+    """Header (doctor, panel language, site, log out) and the grouped menu in a side bar from 900 px; below that one
+    sticky "Menu" bar holds both and opens without JavaScript. Then the page."""
     msg, body = flash_message(flash, body)
     here = e(t("nav_" + active))
-    switch = lang_switch(t, langs=langs or [], current=lang, here=href(active), csrf=csrf)
+    tools = (f'<div class="tools">{lang_switch(t, langs=langs or [], current=lang, here=href(active), csrf=csrf)}'
+             f'<a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>'
+             f'<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}">'
+             f'<button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div>')
+    wide = ' class="wide"' if active in ("dashboard", "bookings") else ""      # lists use the room; forms keep one text column
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style>
 <script src="/admin/admin.js" defer></script><script src="/admin/dirty.js" defer></script></head><body>
-<header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span><div class="top__tools">{switch}
-<a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>
-<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div></div></header>
+<header class="top"><div class="top__row"><span class="top__name">{e(doctor)}</span>{tools}</div></header>
 <div class="mbar"><details><summary><span class="mbar__here">{here}</span><span class="mbar__btn">{MENU_ICON}{e(t("menu"))}</span></summary>
-{nav(t, active, "m")}</details></div>
+<div class="mbar__panel">{nav(t, active, "m")}{tools}</div></details></div>
 <div class="shell"><aside class="side">{nav(t, active, "s")}</aside>
-<main><h1>{here}</h1>{msg}{body}</main></div></body></html>"""
+<main{wide}><h1>{here}</h1>{msg}{body}</main></div></body></html>"""
 
 
 def message_page(t, text: str, lang: str = "en") -> str:
@@ -342,11 +380,11 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
     """The Bookings page: days from `first` (today and the next 7 by default), the doctor's actions, recent changes."""
     prev_, next_ = first - timedelta(days=7), first + timedelta(days=7)
     nav = (f'<form class="bk__nav" method="get" action="/admin/bookings">'
-           f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={prev_.isoformat()}">{e(t("bk_prev"))}</a>'
-           f'<label class="bk__pick">{e(t("bk_from"))} <input type="date" name="from" value="{first.isoformat()}"></label>'
-           f'<button class="btn btn--secondary btn--small">{e(t("bk_show"))}</button>'
+           + control(t("bk_from"), "from", f'<input type="date" id="from" name="from" value="{first.isoformat()}">')
+           + f'<button class="btn btn--secondary btn--small">{e(t("bk_show"))}</button>'
+           + f'<div class="actions"><a class="btn btn--secondary btn--small" href="/admin/bookings?from={prev_.isoformat()}">{e(t("bk_prev"))}</a>'
            + (f'<a class="btn btn--secondary btn--small" href="/admin/bookings">{e(t("bk_today"))}</a>' if first != today else "")
-           + f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={next_.isoformat()}">{e(t("bk_next"))}</a></form>')
+           + f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={next_.isoformat()}">{e(t("bk_next"))}</a></div></form>')
     if not has_db:
         return nav + f'<p class="card hint">{e(t("ov_no_db"))}</p>'
     out = [nav]
@@ -371,18 +409,18 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
                 if a == "cancel":
                     acts.append(f'<details class="bk__cancel"><summary class="btn btn--secondary btn--small">{e(t("bk_cancel"))}</summary>'
                                 f'<form method="post" action="/admin/bookings/action">{hidden}'
-                                f'<label>{e(t("bk_reason"))}<input type="text" name="reason" maxlength="{reason_max}" '
-                                f'placeholder="{e(t("bk_reason_example"))}"></label><p class="hint">{e(t("bk_reason_hint"))}</p>'
+                                + control(t("bk_reason"), f'reason-{r["id"]}', f'<input type="text" id="reason-{r["id"]}" name="reason" maxlength="{reason_max}" '
+                                          f'placeholder="{e(t("bk_reason_example"))}">', hint=t("bk_reason_hint")) +
                                 f'<button class="btn btn--danger btn--small">{e(t("bk_cancel_send"))}</button></form></details>')
                 else:
-                    style = "primary" if a in ("confirm", "visited") else "secondary"
+                    style = "primary" if a == "confirm" else "secondary"
                     acts.append(f'<form method="post" action="/admin/bookings/action">{hidden}'
                                 f'<button class="btn btn--{style} btn--small">{e(t("bk_do_" + a))}</button></form>')
             phone = f' · <a href="tel:{e(r["phone"])}">{e(r["phone"])}</a>' if r["phone"] else ""
             items.append(f'<li class="bk bk--{r["status"]}" id="b{r["id"]}"><div class="bk__head"><b class="ov__time">{e(r["time"])}–{e(r["end"])}</b>'
                          f'<span class="st st--{r["status"]}">{e(t("bk_st_" + r["status"]))}</span></div>'
-                         f'<p class="bk__who"><b>{e(r["name"])}</b>{phone}</p><p class="bk__what">{e(r["service"])}</p>'
-                         f'<p class="hint">{e(t("bk_source"))}: {src}</p>'
+                         f'<div class="bk__main"><p class="bk__who"><b>{e(r["name"])}</b>{phone}</p><p class="bk__what">{e(r["service"])}</p>'
+                         f'<p class="hint">{e(t("bk_source"))}: {src}</p></div>'
                          + (f'<div class="actions">{"".join(acts)}</div>' if acts else "") + "</li>")
         out.append(f'<section class="card bk__day">{head}<ul class="bk__list">{"".join(items)}</ul></section>')
     if changes:
@@ -434,18 +472,18 @@ def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors
     for i in range(n):
         y = years[i] if i < len(years) else ""
         row = {lang: texts[lang][i] if i < len(texts[lang]) else "" for lang in langs}
-        cells = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><input type="text" name="edu_text_{lang}" '
-                        f'value="{e(row[lang])}" aria-label="{e(t("edu_text"))} {lang}"></div>' for lang in langs)
-        body = (f'<div class="field"><label>{e(t("edu_year"))}<input type="number" name="edu_year" value="{e(y)}" '
-                f'min="1950" max="2100"{_attr_err(f"edu_year_{i}", errors)}></label>{_err(f"edu_year_{i}", errors, t)}</div>'
-                f'<div class="langs">{cells}</div>{_err(f"edu_text_{i}", errors, t)}')
+        texts_ = "".join(lang_field(lang, t("edu_text"), f"edu-text-{i}-{lang}", f'<input type="text" id="edu-text-{i}-{lang}" '
+                                    f'name="edu_text_{lang}" value="{e(row[lang])}">') for lang in langs)
+        body = (texts_ + _err(f"edu_text_{i}", errors, t)
+                + control(t("edu_year"), f"edu-year-{i}", f'<input type="number" id="edu-year-{i}" name="edu_year" value="{e(y)}" '
+                          f'min="1950" max="2100"{_attr_err(f"edu_year_{i}", errors)}>', size="xs", err=_err(f"edu_year_{i}", errors, t)))
         new = add and i == n - 1
         mine = f"edu_year_{i}" in errors or f"edu_text_{i}" in errors
         edu.append(list_item(t, i=i, n=n, anchor=f"edu-{i}", title=_first(row, langs) or t("edu_new"), meta=str(y or ""),
                              body=body, open_=new or mine or opened == i))
     body = (tri(t, "name", t("name"), langs, get, errors)
             + tri(t, "title", t("title_field"), langs, get, errors, hint=t("title_hint"))
-            + field(t, "since", t("since"), get("since", ""), errors, kind="number", extra=' min="1950" max="2100"')
+            + field(t, "since", t("since"), get("since", ""), errors, kind="number", extra=' min="1950" max="2100"', size="xs")
             + tri(t, "bio", t("bio"), langs, get, errors, textarea=True)
             + f'<h2>{e(t("education"))}</h2>'
             + (f'<div class="items">{"".join(edu)}</div>' if edu else f'<p class="hint">{e(t("edu_none"))}</p>')
@@ -454,10 +492,10 @@ def profile(t, langs: list[str], get: Get, getall: Callable[[str], list], errors
 
 
 def contacts(t, langs: list[str], get: Get, errors: Errors, csrf: str, tabs: str = "") -> str:
-    body = (field(t, "phone", t("phone"), get("phone", ""), errors, kind="tel")
+    body = (field(t, "phone", t("phone"), get("phone", ""), errors, kind="tel", size="m")
             + tri(t, "address", t("address"), langs, get, errors)
             + field(t, "map_url", t("map_url"), get("map_url", ""), errors, kind="url")
-            + field(t, "telegram_bot_username", t("bot_username"), get("telegram_bot_username", ""), errors, hint=t("bot_hint")))
+            + field(t, "telegram_bot_username", t("bot_username"), get("telegram_bot_username", ""), errors, hint=t("bot_hint"), size="m"))
     return form("/admin/contacts", csrf, body, t, tabs=tabs)
 
 
@@ -481,36 +519,39 @@ def hours(t, weekdays: list[str], get: Get, errors: Errors, csrf: str, days_off:
         days.append(
             f'<div class="hday"><div class="hday__name"><b>{e(name)}</b>'
             f'<label class="check hclosed"><input type="checkbox" name="{d}_closed"{" checked" if closed else ""}>{e(t("closed_day"))}</label></div>'
-            f'<div class="hday__times"><span class="hday__label">{e(t("hours_label"))}</span>'
+            f'<div class="hday__times"><span class="hday__label">{e(t("hours_label"))}</span><div class="hrange">'
             + hm_input(f"{d}_open", get(f"{d}_open", ""), f"{name} {t('open')}", errors) + '<span aria-hidden="true">–</span>'
-            + hm_input(f"{d}_close", get(f"{d}_close", ""), f"{name} {t('close')}", errors, f"{d}_open") + "</div>"
-            f'<div class="hday__times hbreak"><span class="hday__label">{e(t("break_label"))}</span>'
+            + hm_input(f"{d}_close", get(f"{d}_close", ""), f"{name} {t('close')}", errors, f"{d}_open") + "</div></div>"
+            f'<div class="hday__times hbreak"><span class="hday__label">{e(t("break_label"))}</span><div class="hrange">'
             + hm_input(f"{d}_break_start", get(f"{d}_break_start", ""), f"{name} {t('break_title')} {t('break_start')}", errors)
             + '<span aria-hidden="true">–</span>'
             + hm_input(f"{d}_break_end", get(f"{d}_break_end", ""), f"{name} {t('break_title')} {t('break_end')}", errors, f"{d}_break_start")
-            + f"</div>{_err(f'{d}_open', errors, t)}{_err(f'{d}_break_start', errors, t)}</div>")
+            + f"</div></div>{_err(f'{d}_open', errors, t)}{_err(f'{d}_break_start', errors, t)}</div>")
     same_box = (f'<label class="check"><input type="checkbox" id="break_same" name="break_same"{" checked" if same else ""}>'
                 f'{e(t("break_same"))}</label>'
-                f'<div class="hsame"><div class="hday__times"><span class="hday__label">{e(t("break_label"))}</span>'
+                f'<div class="hsame"><div class="hday__times"><span class="hday__label">{e(t("break_label"))}</span><div class="hrange">'
                 + hm_input("break_start", get("break_start", ""), f"{t('break_title')} {t('break_start')}", errors)
                 + '<span aria-hidden="true">–</span>'
                 + hm_input("break_end", get("break_end", ""), f"{t('break_title')} {t('break_end')}", errors, "break_start")
-                + f'</div>{_err("break_start", errors, t)}<p class="hint">{e(t("break_same_hint"))}</p></div>')
+                + f'</div></div>{_err("break_start", errors, t)}<p class="hint">{e(t("break_same_hint"))}</p></div>')
+    head = (f'<div class="hhead" aria-hidden="true"><span></span><span>{e(t("hours_label"))}</span>'
+            f'<span class="hbreak">{e(t("break_label"))}</span></div>')          # a wide screen names the columns once
     rows = list(days_off or [])
     offs = []
     for i, r in enumerate(rows + [{"from": "", "to": "", "note": "", "remove": False}]):
         new = i == len(rows)
         offs.append(
-            f'<div class="hoff{" hoff--new" if new else ""}"><label>{e(t("off_from"))}<input type="date" name="off_from" value="{e(r["from"])}"'
-            f'{_attr_err(f"off_{i}", errors)}></label>'
-            f'<label>{e(t("off_to"))}<input type="date" name="off_to" value="{e(r["to"])}"></label>'
-            f'<label class="hoff__note">{e(t("off_note"))}<input type="text" name="off_note" maxlength="80" value="{e(r["note"])}" '
-            f'placeholder="{e(t("off_note_example"))}"></label>'
+            '<div class="hoff">'
+            + control(t("off_from"), f"off-from-{i}", f'<input type="date" id="off-from-{i}" name="off_from" value="{e(r["from"])}"'
+                      f'{_attr_err(f"off_{i}", errors)}>')
+            + control(t("off_to"), f"off-to-{i}", f'<input type="date" id="off-to-{i}" name="off_to" value="{e(r["to"])}">')
+            + '<div class="hoff__note">' + control(t("off_note"), f"off-note-{i}", f'<input type="text" id="off-note-{i}" name="off_note" '
+                                                   f'maxlength="80" value="{e(r["note"])}" placeholder="{e(t("off_note_example"))}">') + "</div>"
             + ("" if new else f'<label class="check"><input type="checkbox" name="off_remove" value="{i}"{" checked" if r.get("remove") else ""}>'
                               f'{e(t("off_remove"))}</label>')
             + f'{_err(f"off_{i}", errors, t)}</div>')
-    body = (f'<p class="hint">{e(t("hours_hint"))}</p><div class="hdays">{"".join(days)}</div>'
-            f'<h2>{e(t("break_title"))}</h2>{same_box}'
+    body = (f'<p class="hint">{e(t("hours_hint"))}</p><div class="hdays">{head}{"".join(days)}</div>'
+            f'<h2>{e(t("break_title"))}</h2><div class="hbreaks">{same_box}</div>'
             f'<h2>{e(t("days_off"))}</h2><p class="hint">{e(t("days_off_hint"))}</p><div class="hoffs">{"".join(offs)}</div>')
     return form("/admin/hours", csrf, body, t)
 
@@ -522,19 +563,18 @@ def services(t, langs: list[str], rows: list[dict], base_currency: str, errors: 
     out = []
     for i, r in enumerate(rows):
         row_errors = [k for k in errors if k.endswith(f"_{i}")]
-        names = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><input type="text" name="name_{lang}" value="{e(r["name"].get(lang, ""))}" '
-                        f'aria-label="{e(t("service_name"))} {lang}"></div>' for lang in langs)
-        descs = "".join(f'<div class="lang" data-lang="{lang}"><span>{lang.upper()}</span><textarea name="desc_{lang}" aria-label="{e(t("description"))} {lang}">'
-                        f'{e(r["description"].get(lang, ""))}</textarea></div>' for lang in langs)
-        body = (f'<div class="row3"><label class="field">{e(t("service_id"))}<input type="text" name="service_id" value="{e(r["id"])}"'
-                f'{_attr_err(f"service_id_{i}", errors)}></label>'
-                f'<label class="field">{e(t("price"))} ({e(base_currency)})<input type="text" inputmode="decimal" name="price" value="{e(r["price"])}"'
-                f'{_attr_err(f"price_{i}", errors)}></label>'
-                f'<label class="field">{e(t("duration"))}<input type="number" step="5" min="5" max="600" name="duration" value="{e(r["duration"])}"'
-                f'{_attr_err(f"duration_{i}", errors)}></label></div>'
-                + "".join(_err(k, errors, t) for k in row_errors)
-                + f'<p class="legend">{e(t("service_name"))}</p><div class="langs">{names}</div>'
-                f'<p class="legend">{e(t("description"))}</p><div class="langs">{descs}</div>')
+        err = lambda k: _err(f"{k}_{i}", errors, t)  # noqa: E731,B023
+        names = "".join(lang_field(lang, t("service_name"), f"svc-name-{i}-{lang}", f'<input type="text" id="svc-name-{i}-{lang}" '
+                                   f'name="name_{lang}" value="{e(r["name"].get(lang, ""))}">') for lang in langs)
+        descs = "".join(lang_field(lang, t("description"), f"svc-desc-{i}-{lang}", f'<textarea id="svc-desc-{i}-{lang}" '
+                                   f'name="desc_{lang}">{e(r["description"].get(lang, ""))}</textarea>') for lang in langs)
+        body = (names + err("name") + descs + err("desc") + '<div class="fields">'
+                + control(f'{t("price")} ({base_currency})', f"svc-price-{i}", f'<input type="text" inputmode="decimal" id="svc-price-{i}" '
+                          f'name="price" value="{e(r["price"])}"{_attr_err(f"price_{i}", errors)}>', size="s", err=err("price"))
+                + control(t("duration"), f"svc-min-{i}", f'<input type="number" step="5" min="5" max="600" id="svc-min-{i}" name="duration" '
+                          f'value="{e(r["duration"])}"{_attr_err(f"duration_{i}", errors)}>', size="xs", err=err("duration"))
+                + control(t("service_id"), f"svc-id-{i}", f'<input type="text" id="svc-id-{i}" name="service_id" value="{e(r["id"])}"'
+                          f'{_attr_err(f"service_id_{i}", errors)}>', size="s", err=err("service_id")) + "</div>")
         price = f'{r["price"]} {base_currency}' if str(r["price"]).strip() else ""
         out.append(list_item(t, i=i, n=len(rows), anchor=f"svc-{i}", title=_first(r["name"], langs) or r["id"] or t("add_service"),
                              meta=price, body=body, open_=bool(row_errors) or (add and i == len(rows) - 1) or opened == i))
@@ -554,21 +594,19 @@ def appearance(t, *, profession: str, specialty: str, theme: str, langs: list[st
     lang_boxes = "".join(f'<label class="check"><input type="checkbox" name="languages" value="{e(l)}"{" checked" if l in langs else ""}>{e(names.get(l, l))}</label>'
                          for l in available)
     defaults = "".join(f'<option value="{e(l)}"{" selected" if l == default_language else ""}>{e(names.get(l, l))}</option>' for l in available)
-    body = (f'<div class="field"><label for="specialty">{e(t("specialty"))}</label><select id="specialty" name="specialty"{_attr_err("specialty", errors)}>{specs}</select>'
-            f'<span class="hint">{e(t("specialty_hint"))}</span>{_err("specialty", errors, t)}</div>'
-            f'<fieldset class="field" style="border:0;padding:0"><legend class="legend">{e(t("theme"))}</legend>{themes}{_err("theme", errors, t)}</fieldset>'
-            f'<fieldset class="field" style="border:0;padding:0"><legend class="legend">{e(t("languages"))}</legend>{lang_boxes}{_err("languages", errors, t)}</fieldset>'
-            f'<div class="field"><label for="default_language">{e(t("default_language"))}</label><select id="default_language" name="default_language">{defaults}</select>'
-            f'{_err("default_language", errors, t)}</div>'
-            f'<div class="field"><label for="owner_language">{e(t("owner_language"))}</label><select id="owner_language" name="owner_language">{owners}</select>'
-            f'{_err("owner_language", errors, t)}</div>')
+    def select(name: str, options: str, hint: str | None = None) -> str:
+        return control(t(name), name, f'<select id="{name}" name="{name}"{_attr_err(name, errors)}>{options}</select>', size="m", hint=hint,
+                       err=_err(name, errors, t))
+    body = (select("specialty", specs, t("specialty_hint")) + choices(t("theme"), themes, _err("theme", errors, t))
+            + choices(t("languages"), lang_boxes, _err("languages", errors, t)) + select("default_language", defaults)
+            + select("owner_language", owners))
     return form("/admin/appearance", csrf, body, t)
 
 
 def prices(t, *, base: str, codes: list[str], get: Get, errors: Errors, csrf: str) -> str:
     body = f'<p class="hint">{e(t("rates_title").replace("{base}", base))}</p>' + "".join(
         field(t, f"rate_{c}", t("rate_hint").replace("{base}", base).replace("{code}", c), get(f"rate_{c}", ""), errors,
-              extra=' inputmode="decimal"') for c in codes)
+              extra=' inputmode="decimal"', size="s") for c in codes)
     return form("/admin/prices", csrf, body, t)
 
 
@@ -583,8 +621,8 @@ def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str)
                   f'<input type="hidden" name="kind" value="{kind}"><button class="btn btn--secondary btn--small">{e(t("remove_media"))}</button></form>'
                   if current else "")
         upload = form(f"/admin/media/{kind}", csrf,
-                      f'<div class="field"><label for="file-{kind}">{e(t(kind))}</label><input type="file" id="file-{kind}" name="file" accept="{accept}" required'
-                      f'{_attr_err(kind, errors)}><span class="hint">{e(t(kind + "_hint"))}</span>{_err(kind, errors, t)}</div>',
+                      control(t(kind), f"file-{kind}", f'<input type="file" id="file-{kind}" name="file" accept="{accept}" required'
+                              f'{_attr_err(kind, errors)}>', hint=t(kind + "_hint"), err=_err(kind, errors, t)),
                       t, multipart=True, submit=t("upload"))
         return f'<div class="card">{preview}{upload}{remove}</div>'
     return block("photo", photo, "image/jpeg,image/png,image/webp") + block("video", video, "video/mp4")
@@ -610,21 +648,20 @@ def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, er
         out.append(f'<p>{e(t("camp_none"))}</p>')
     for r in rows:
         def link(label: str, url: str, key: str) -> str:
-            return (f'<div class="field"><label for="{e(key)}">{e(label)}</label>'
-                    f'<input type="text" id="{e(key)}" value="{e(url)}" readonly></div>')
+            return control(label, key, f'<input type="text" id="{e(key)}" value="{e(url)}" readonly>', hint=t("camp_copy_hint"))
         links = link(t("camp_site_link"), r["site"], f'site-{r["code"]}')
         links += link(t("camp_bot_link"), r["bot"], f'bot-{r["code"]}') if r["bot"] else f'<p class="hint">{e(t("camp_no_bot"))}</p>'
         out.append(
             f'<div class="card"><h2>{e(r["name"])} <small>[{e(r["code"])}]</small></h2>'
             + (f'<p class="hint">{e(t("camp_service"))}: {e(r["service_name"])}</p>' if r["service_name"] else "")
-            + links + f'<p class="hint">{e(t("camp_copy_hint"))}</p>'
+            + links +
             f'<form method="post" action="/admin/campaigns"><input type="hidden" name="csrf" value="{e(csrf)}">'
             f'<input type="hidden" name="remove" value="{e(r["code"])}">'
-            f'<button class="btn btn--secondary btn--small">{e(t("camp_remove"))}</button></form></div>')
+            f'<button class="btn btn--danger-soft btn--small">{e(t("camp_remove"))}</button></form></div>')
     options = f'<option value="">{e(t("camp_service_any"))}</option>' + "".join(
         f'<option value="{e(sid)}"{" selected" if get("service") == sid else ""}>{e(name)}</option>' for sid, name in services)
-    add = (field(t, "code", t("camp_code"), get("code", ""), errors, hint=t("camp_code_hint"), extra=' maxlength="16" autocomplete="off"')
+    add = (field(t, "code", t("camp_code"), get("code", ""), errors, hint=t("camp_code_hint"), extra=' maxlength="16" autocomplete="off"', size="m")
            + field(t, "name", t("camp_name"), get("name", ""), errors, hint=t("camp_name_hint"), extra=' maxlength="60"')
-           + f'<div class="field"><label for="service">{e(t("camp_service"))}</label><select id="service" name="service">{options}</select>'
-           f'<span class="hint">{e(t("camp_service_hint"))}</span>{_err("service", errors, t)}</div>')
-    return "".join(out) + f'<h2>{e(t("camp_add"))}</h2>' + form("/admin/campaigns", csrf, add, t, submit=t("camp_add"))
+           + control(t("camp_service"), "service", f'<select id="service" name="service">{options}</select>', size="m",
+                     hint=t("camp_service_hint"), err=_err("service", errors, t)))
+    return "".join(out) + f'<section class="card"><h2>{e(t("camp_add"))}</h2>' + form("/admin/campaigns", csrf, add, t, submit=t("camp_add")) + "</section>"
