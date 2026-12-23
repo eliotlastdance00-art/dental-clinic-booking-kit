@@ -245,8 +245,10 @@ class AdminApp:
         if request.method == "POST":
             return await self._submit(request, name, raw, request[FORM])
         opened = request.query.get("open", "")
+        q = request.query
+        removed = {k: int(q[k]) for k in ("sym", "ads", "booked") if q.get(k, "").isdigit()} if "removed" in q else None
         return self._render(request, name, raw, self._values(name, raw), {}, self._flash(request, raw),
-                            opened=int(opened) if opened.isdigit() else None, removed="removed" in request.query)
+                            opened=int(opened) if opened.isdigit() else None, removed=removed)
 
     def _values(self, name: str, raw: dict) -> F.SimpleForm:
         c, langs = resolve(dict(raw), fill=False), raw["languages"]     # empty translations stay empty in the forms
@@ -290,7 +292,7 @@ class AdminApp:
         return F.SimpleForm(d)
 
     def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200, active_lang=None,
-                add: bool = False, opened: int | None = None, removed: bool = False):
+                add: bool = False, opened: int | None = None, removed: dict | None = None):
         t, lang = self._t(raw)
         c, langs = resolve(dict(raw), fill=False), raw["languages"]
         main = raw.get("default_language") or langs[0]
@@ -331,9 +333,11 @@ class AdminApp:
             raise web.HTTPNotFound()
         if errors and not flash:
             flash = ("error", t("errors_found"))
-        if removed:                           # a removed row comes back with the version history's Undo
-            body = (f'<form class="undo-bar" method="post" action="/admin/undo"><input type="hidden" name="csrf" value="{csrf}">'
-                    f'<input type="hidden" name="back" value="{views.href(name)}"><span>{views.e(t("list_removed"))}</span>'
+        if removed is not None:               # a removed row comes back with the version history's Undo
+            extra = "".join(f'<br><span class="undo-bar__more">{views.e(t("list_removed_" + k).replace("{n}", str(n)))}</span>'
+                            for k, n in removed.items() if n)
+            body = (f'<form class="undo-bar" method="post" action="/admin/undo" role="status"><input type="hidden" name="csrf" value="{csrf}">'
+                    f'<input type="hidden" name="back" value="{views.href(name)}"><span>{views.e(t("list_removed"))}{extra}</span>'
                     f'<button class="btn btn--secondary btn--small">{views.e(t("undo"))}</button></form>') + body
         return self._page(request, raw, name, body, flash, status)
 
@@ -384,7 +388,12 @@ class AdminApp:
         elif name == "hours":
             new, errors = F.apply_hours(raw, data)
         elif name == "services":
-            new, errors = F.apply_services(raw, resolve(dict(raw))["services"], data)
+            before = resolve(dict(raw))
+            new, errors = F.apply_services(raw, before["services"], data, before.get("symptoms", []))
+            if not errors and after.startswith("&removed"):
+                fx = F.removal_effects(before, new)
+                booked = self.db.future_bookings(fx["ids"], self._now(before)) if (self.db and fx["ids"]) else 0
+                after += "".join(f"&{k}={v}" for k, v in (("sym", fx["symptoms"]), ("ads", fx["ads"]), ("booked", booked)) if v)
         elif name == "appearance":
             new, errors = F.apply_appearance(raw, data, sorted(self.locales))
         elif name == "prices":
@@ -402,7 +411,7 @@ class AdminApp:
             t, _ = self._t(raw)
             return self._render(request, name, raw, data, {}, ("error", t("err_config").replace("{msg}", problem)), status=400)
         if after.startswith("&removed"):
-            raise web.HTTPSeeOther(f"/admin/{name}?removed=1")
+            raise web.HTTPSeeOther(f"/admin/{name}?{after[1:]}")
         raise web.HTTPSeeOther(f"/admin/{name}?saved=1{after}")
 
     # ---------- uploads ----------

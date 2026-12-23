@@ -468,7 +468,10 @@
     "svc_add": "Hyzmat goş",
     "edu_add": "Bilim goş",
     "edu_new": "Täze ýazgy",
-    "edu_none": "Entek bilim goşulmady."
+    "edu_none": "Entek bilim goşulmady.",
+    "list_removed_sym": "Ol saýtdaky alamatlar kömekçisinden hem aýryldy (üýtgedilen alamat: {n}).",
+    "list_removed_ads": "Ony açýan mahabat salgylary indi esasy menýuny açýar ({n}).",
+    "list_removed_booked": "Oňa geljekdäki ýazylyşlar güýjünde galýar ({n}); olar «Ýazylyşlar» sahypasynda görünýär."
   },
   "setup": {
     "title": "Telegram botuňyzy birikdiriň",

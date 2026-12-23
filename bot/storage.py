@@ -392,6 +392,14 @@ class Storage:
             self.db.execute("UPDATE appointments SET confirmed = 1 WHERE id = ?", (appt_id,))
         return row
 
+    def future_bookings(self, service_ids: list[str], now: datetime) -> int:
+        """Booked appointments still ahead for these services (they stay booked when a service is removed)."""
+        if not service_ids:
+            return 0
+        marks = ",".join("?" * len(service_ids))
+        return self.db.execute(f"SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start > ? AND service_id IN ({marks})",
+                               (now.strftime(FMT), *service_ids)).fetchone()[0]
+
     def get(self, appt_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM appointments WHERE id = ?", (appt_id,)).fetchone()
 
