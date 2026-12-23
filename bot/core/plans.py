@@ -8,15 +8,18 @@ Settings files written before December 2026 have "plan" with the old names. That
 its old meaning: the old "standard" was the cheapest plan, the new "standard" is the middle one."""
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 PLANS = ["basic", "standard", "premium"]
+GRACE_DAYS = 7               # after the last day everything stays on for this long, then Basic remains
+NOTICE_DAYS = (14, 7, 1)     # the doctor hears about the end this many days before
 OLD_PLANS = {"standard": "basic", "pro": "standard", "ultra": "premium"}
 
-# feature -> the cheapest plan that includes it
+# feature -> the cheapest plan that includes it. Booking through Telegram and reminders are not here on purpose: they
+# belong to every plan and nothing may switch them off, or a patient would pay for the doctor's bill.
 FEATURES = {
     # Basic: patients can book and do not forget
-    "telegram": "basic",
     "web_chat": "basic",        # without Telegram this is the only way to book online
-    "reminders": "basic",
     "symptom_helper": "basic",
     "price_estimate": "basic",
     "export": "basic",          # the bookings are the doctor's own data
@@ -26,13 +29,16 @@ FEATURES = {
     "feedback": "standard",
     "stats": "standard",
     "video": "standard",
+    "campaigns": "standard",    # making ad links and seeing their results; links already published always work
     # Premium: patients get an answer when the doctor is busy
-    "ai_assistant": "premium",  # not built yet (#38)
-    "instagram": "premium",     # not built yet (#39)
+    "ai_assistant": "premium",
+    "instagram": "premium",
 }
 
+PLANNED = {"ai_assistant", "instagram"}      # not built yet (#38, #39)
+
 # listed in older versions but never built, or never limited by a plan: old settings files may still name them
-RETIRED = {"whatsapp", "themes", "seo", "group_chats", "marketing", "custom_domain", "analytics"}
+RETIRED = {"telegram", "reminders", "whatsapp", "themes", "seo", "group_chats", "marketing", "custom_domain", "analytics"}
 
 
 def package_of(raw: dict) -> str:
@@ -42,6 +48,13 @@ def package_of(raw: dict) -> str:
         return raw["package"]
     old = raw.get("plan", "standard")
     return OLD_PLANS.get(old, old) if isinstance(old, str) else old
+
+
+def plan_state(until: date | None, today: date) -> str:
+    """"active" through the last day, then "grace" for GRACE_DAYS, then "ended". A plan without an end is always active."""
+    if until is None or today <= until:
+        return "active"
+    return "grace" if today <= until + timedelta(days=GRACE_DAYS) else "ended"
 
 
 def plan_features(plan: str) -> dict[str, bool]:

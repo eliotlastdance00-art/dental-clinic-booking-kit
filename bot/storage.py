@@ -327,6 +327,14 @@ class Storage:
         self.db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)", (f"secret:{name}", secrets.token_hex(32)))
         return self.db.execute("SELECT value FROM meta WHERE key = ?", (f"secret:{name}",)).fetchone()["value"]
 
+    def note(self, key: str) -> str:
+        """A small remembered value, "" when it was never set."""
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else ""
+
+    def set_note(self, key: str, value: str) -> None:
+        self.db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
     def upcoming_for_user(self, user_key: str, now: datetime) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? "
                                "ORDER BY start", (user_key, now.strftime(FMT))).fetchall()

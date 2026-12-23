@@ -7,7 +7,9 @@ import json
 import logging
 import os
 import sys
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from telegram.ext import Application
@@ -121,7 +123,11 @@ def plan_watch(engine: Engine | None, web: Web | None) -> PlanWatch:
             web.store.on_saved(web.store.resolved())
         elif engine:
             engine.reload(load_clinic())
-    return PlanWatch(PlanFile(), apply)
+
+    def today() -> date:
+        zone = engine.tz if engine else ZoneInfo(web.store.load_raw()["timezone"])
+        return datetime.now(zone).date()
+    return PlanWatch(PlanFile(), apply, today)
 
 
 def _existing_db():

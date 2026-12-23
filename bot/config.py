@@ -343,7 +343,7 @@ def validate(c: dict) -> None:
 def public_clinic(c: dict) -> dict:
     """The config as the public website gets it. Campaign names are the doctor's own notes (which ad, which budget),
     so the site gets only the codes and services it needs to keep a code in its links."""
-    out = {k: v for k, v in c.items() if k != "package_until"}     # when the doctor's plan ends is not public
+    out = {k: v for k, v in c.items() if not k.startswith("package_")}     # when the doctor's plan ends is not public
     if "days_off" in out:          # the reason (vacation, surgery...) is the doctor's own note: the site only needs the dates
         out["days_off"] = [{k: v for k, v in x.items() if k != "note"} for x in out["days_off"]]
     if "campaigns" in out:

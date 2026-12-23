@@ -10,6 +10,7 @@ from typing import Callable
 
 from ..config import DAYS, list_specialties, load_preset
 from ..admin.forms import THEMES
+from ..core.plans import GRACE_DAYS
 
 def e(value) -> str:
     """Escape any value (numbers included) for HTML text and attributes."""
@@ -303,7 +304,7 @@ def _day(d, weekdays: list[str]) -> str:
 
 
 def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, csrf: str, now, weekdays: list[str], bot: str = "",
-              plan_until: str | None = None) -> str:
+              plan_info: dict | None = None, ads_in_plan: bool = True) -> str:
     """The Overview: today, questions waiting for the doctor, the last 30 days, then plan and versions (small).
     `data` comes from bot.web.overview: numbers read from the database only."""
     camp = f'<a href="/admin/campaigns">{e(t("ov_share_ad"))}</a>'
@@ -355,7 +356,9 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
         tiles = [(t("ov_web_chats"), p["visitors"]), (t("ov_questions"), p["questions"]), (t("ov_bookings"), p["bookings"]), (t("ov_visits"), p["visits"])]
         last = ('<div class="stats">' + "".join(f'<div class="stat"><span class="hint">{e(k)}</span><b>{v}</b></div>' for k, v in tiles)
                 + f'</div><p class="hint">{e(t("ov_period_hint"))}</p>')
-        if data["ads"]:
+        if not ads_in_plan:
+            last += f'<p class="ov__empty">{e(t("ads_not_in_plan"))}</p>'
+        elif data["ads"]:
             rows = "".join(f'<tr><th scope="row">{e(a["name"])} <span class="hint">{e(a["code"])}</span></th><td>{a["chats"]}</td>'
                            f'<td>{a["bookings"]}</td><td>{a["visits"]}</td></tr>' for a in data["ads"])
             last += (f'<h3>{e(t("ov_by_ad"))}</h3><div class="ov__scroll"><table class="ov__table"><thead><tr><th scope="col">{e(t("ov_ad"))}</th>'
@@ -366,8 +369,13 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
     sec_last = (f'<section class="card ov" aria-labelledby="ov-last"><h2 id="ov-last">{e(t("ov_last").replace("{n}", str(p["days"])))}</h2>{last}</section>')
     # ---- plan and versions, small ----
     facts = [(t("plan_label"), plan.capitalize())]
-    if plan_until:
-        facts.append((t("plan_until"), date.fromisoformat(plan_until).strftime("%d.%m.%Y")))
+    info = plan_info or {}
+    if info.get("package_until"):
+        end = date.fromisoformat(info["package_until"])
+        if info["package_state"] == "grace":
+            end += timedelta(days=GRACE_DAYS)
+        key = {"active": "plan_until", "grace": "plan_grace", "ended": "plan_ended"}[info["package_state"]]
+        facts.append((t(key).replace("{plan}", info["package_paid"].capitalize()), end.strftime("%d.%m.%Y")))
     if health:
         facts.append((t("status_label"), str(health.get("status", "?"))))
     facts.append((t("versions"), str(versions)))
@@ -613,7 +621,11 @@ def prices(t, *, base: str, codes: list[str], get: Get, errors: Errors, csrf: st
     return form("/admin/prices", csrf, body, t)
 
 
-def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str) -> str:
+def _not_in_plan(t, key: str) -> str:
+    return f'<div class="flash flash--error" role="status">{e(t(key))}</div>'
+
+
+def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str, video_in_plan: bool = True) -> str:
     def block(kind: str, current: str | None, accept: str) -> str:
         preview = ""
         if current and kind == "photo":
@@ -627,13 +639,15 @@ def media(t, *, photo: str | None, video: str | None, errors: Errors, csrf: str)
                       control(t(kind), f"file-{kind}", f'<input type="file" id="file-{kind}" name="file" accept="{accept}" required'
                               f'{_attr_err(kind, errors)}>', hint=t(kind + "_hint"), err=_err(kind, errors, t)),
                       t, multipart=True, submit=t("upload"))
+        if kind == "video" and not video_in_plan:
+            return f'<div class="card"><h2>{e(t("video"))}</h2>{_not_in_plan(t, "video_not_in_plan")}{preview}{remove}</div>'
         return f'<div class="card">{preview}{upload}{remove}</div>'
     return block("photo", photo, "image/jpeg,image/png,image/webp") + block("video", video, "video/mp4")
 
 
 def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: bool, tabs: str = "") -> str:
     """Website chat: switch and greeting. The plan note explains why the switch may have no effect."""
-    note = "" if in_plan else f'<div class="flash flash--error" role="status">{e(t("chat_not_in_plan"))}</div>'
+    note = "" if in_plan else _not_in_plan(t, "chat_not_in_plan")
     checked = " checked" if get("enabled", "") else ""
     body = (note +
             f'<div class="field"><label class="check"><input type="checkbox" name="enabled" value="on"{checked}>{e(t("chat_enabled"))}</label>'
@@ -642,7 +656,8 @@ def chat(t, langs: list[str], get: Get, errors: Errors, csrf: str, *, in_plan: b
     return form("/admin/chat", csrf, body, t, tabs=tabs)
 
 
-def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, errors: Errors, csrf: str) -> str:
+def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, errors: Errors, csrf: str,
+              in_plan: bool = True) -> str:
     """Ad links: one row per campaign with its website and Telegram links (read-only fields to select and copy; the
     admin page runs no scripts), a remove button, and a form to add one.
     rows: [{code, name, service_name, site, bot}] where bot is None without a Telegram bot."""
@@ -661,6 +676,8 @@ def campaigns(t, rows: list[dict], services: list[tuple[str, str]], get: Get, er
             f'<form method="post" action="/admin/campaigns"><input type="hidden" name="csrf" value="{e(csrf)}">'
             f'<input type="hidden" name="remove" value="{e(r["code"])}">'
             f'<button class="btn btn--danger-soft btn--small">{e(t("camp_remove"))}</button></form></div>')
+    if not in_plan:             # links already given out keep working, so they stay visible; new ones need the plan
+        return _not_in_plan(t, "ads_not_in_plan") + "".join(out)
     options = f'<option value="">{e(t("camp_service_any"))}</option>' + "".join(
         f'<option value="{e(sid)}"{" selected" if get("service") == sid else ""}>{e(name)}</option>' for sid, name in services)
     add = (field(t, "code", t("camp_code"), get("code", ""), errors, hint=t("camp_code_hint"), extra=' maxlength="16" autocomplete="off"', size="m")

@@ -272,7 +272,7 @@ Each installation has a `package` in the config; it switches features on for bot
 | | Basic | Standard | Premium |
 |---|---|---|---|
 | Website, 3 languages, Telegram booking, website chat, reminders, symptom helper, price estimate, CSV export | ✅ | ✅ | ✅ |
-| Waiting list, recall, feedback, `/stats`, video | | ✅ | ✅ |
+| Waiting list, recall, ad links with results, feedback, `/stats`, video | | ✅ | ✅ |
 | AI assistant and Instagram (planned, not built yet) | | | ✅ |
 
 Settings files from before December 2026 have `"plan"` with the old names. They keep working without a change: `standard` is read as Basic, `pro` as Standard and `ultra` as Premium. New files use `package`.
@@ -290,6 +290,16 @@ python -m bot plan history                      # every change and payment
 ```
 
 The amounts above are examples, not prices. The plan is stored in `data/plan.json` (file mode 600) with a copy in `data/plan.json.bak`, which is used if the file is damaged. Once this file exists, `package` and `features` in the settings are ignored. Without it, the plan in the settings is used and has no end. A running bot notices a change within a minute.
+
+**When a plan ends**
+
+| When | What happens |
+|---|---|
+| 14, 7 and 1 day before the last day | The doctor gets a Telegram message (between 09:00 and 21:00), each once |
+| 7 days after the last day | Everything stays on; the doctor is told until when |
+| After that | Only Basic features are on, until the plan is extended |
+
+Booking and reminders work in every state and cannot be switched off by a plan. Nothing is deleted: ad links already given out keep opening the site and booking, people already on the waiting list are still told about a free time, and an uploaded video is kept. A Basic plan that ended also keeps the Basic features: the kit does not lock an installation, that decision stays with the provider.
 
 ## Health check and monitoring
 

@@ -113,7 +113,7 @@ def test_a_running_bot_notices_the_change(tmp_path, file, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("CLINIC_CONFIG", raising=False)
     engine = Engine(load_clinic(), Storage(":memory:"), [])
-    watch = PlanWatch(PlanFile(), lambda: engine.reload(load_clinic()))
+    watch = PlanWatch(PlanFile(), lambda: engine.reload(load_clinic()), today=NOW.date)
     assert engine.has("waitlist") and not watch.check()
     file.set("basic", now=NOW, months=1)
     assert watch.check() and not engine.has("waitlist") and not watch.check()
@@ -129,7 +129,7 @@ def test_a_failed_change_is_tried_again(file):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("settings are being written")
-    watch = PlanWatch(file, apply)
+    watch = PlanWatch(file, apply, today=NOW.date)
     file.set("basic", now=NOW, months=1)
     assert [watch.check(), watch.check(), watch.check()] == [False, True, False]
 
