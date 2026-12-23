@@ -43,6 +43,9 @@ def load_clinic(path: str | os.PathLike | None = None) -> dict:
         raise ConfigError(f"Config file not found: {p}") from e
     except json.JSONDecodeError as e:
         raise ConfigError(f"{p} is not valid JSON: {e}") from e
+    if path is None:                 # this installation's own settings: its plan file decides the plan
+        from .plan_file import PlanFile
+        data = PlanFile().apply(data)
     data = resolve(data)
     validate(data)
     return data
@@ -340,7 +343,7 @@ def validate(c: dict) -> None:
 def public_clinic(c: dict) -> dict:
     """The config as the public website gets it. Campaign names are the doctor's own notes (which ad, which budget),
     so the site gets only the codes and services it needs to keep a code in its links."""
-    out = dict(c)
+    out = {k: v for k, v in c.items() if k != "package_until"}     # when the doctor's plan ends is not public
     if "days_off" in out:          # the reason (vacation, surgery...) is the doctor's own note: the site only needs the dates
         out["days_off"] = [{k: v for k, v in x.items() if k != "note"} for x in out["days_off"]]
     if "campaigns" in out:

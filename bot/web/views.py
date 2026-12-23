@@ -4,7 +4,7 @@ Every page gets `t` (admin texts in the doctor's language), `csrf` and a `get(na
 values, so a page re-rendered after a validation error shows what the doctor typed, with the errors next to it."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from html import escape as _escape
 from typing import Callable
 
@@ -302,7 +302,8 @@ def _day(d, weekdays: list[str]) -> str:
     return f"{weekdays[d.weekday()]} {d:%d.%m}"
 
 
-def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, csrf: str, now, weekdays: list[str], bot: str = "") -> str:
+def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, csrf: str, now, weekdays: list[str], bot: str = "",
+              plan_until: str | None = None) -> str:
     """The Overview: today, questions waiting for the doctor, the last 30 days, then plan and versions (small).
     `data` comes from bot.web.overview: numbers read from the database only."""
     camp = f'<a href="/admin/campaigns">{e(t("ov_share_ad"))}</a>'
@@ -365,6 +366,8 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
     sec_last = (f'<section class="card ov" aria-labelledby="ov-last"><h2 id="ov-last">{e(t("ov_last").replace("{n}", str(p["days"])))}</h2>{last}</section>')
     # ---- plan and versions, small ----
     facts = [(t("plan_label"), plan.capitalize())]
+    if plan_until:
+        facts.append((t("plan_until"), date.fromisoformat(plan_until).strftime("%d.%m.%Y")))
     if health:
         facts.append((t("status_label"), str(health.get("status", "?"))))
     facts.append((t("versions"), str(versions)))

@@ -277,6 +277,20 @@ Each installation has a `package` in the config; it switches features on for bot
 
 Settings files from before December 2026 have `"plan"` with the old names. They keep working without a change: `standard` is read as Basic, `pro` as Standard and `ultra` as Premium. New files use `package`.
 
+### Plan, last day and payments
+
+The provider sets the plan on the server. The admin panel shows it but cannot change it, and **Undo** does not touch it.
+
+```bash
+python -m bot plan set standard --months 1 --amount 450 --currency TMT --note "cash"
+python -m bot plan set premium                  # upgrade, keeps the last day
+python -m bot plan extend --months 3 --amount 1300
+python -m bot plan show                         # Premium until 2027-04-23 (121 day(s) left)
+python -m bot plan history                      # every change and payment
+```
+
+The amounts above are examples, not prices. The plan is stored in `data/plan.json` (file mode 600) with a copy in `data/plan.json.bak`, which is used if the file is damaged. Once this file exists, `package` and `features` in the settings are ignored. Without it, the plan in the settings is used and has no end. A running bot notices a change within a minute.
+
 ## Health check and monitoring
 
 - `python -m bot health` prints the installation's state and exits with 1 when something is wrong.

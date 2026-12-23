@@ -19,7 +19,7 @@ from ..admin import lists
 from ..admin.auth import SESSION_TTL, Auth
 from ..admin.store import SettingsStore
 from ..config import DAYS, ROOT, ConfigError, resolve, text
-from ..core.plans import enabled, package_of, web_chat_settings
+from ..core.plans import enabled, web_chat_settings
 from ..storage import Storage
 from . import views
 from .bookings import REASON_MAX, ActionError, Desk, parse_day
@@ -171,7 +171,7 @@ class AdminApp:
     async def dashboard(self, request: web.Request):
         raw = self.store.load_raw()
         t, lang = self._t(raw)
-        c = resolve(dict(raw))
+        c = resolve(self.store.with_plan(raw))
         now = self._now(c)
         try:
             data = overview(self.db, c, now, lang)
@@ -179,7 +179,7 @@ class AdminApp:
             log.exception("Overview data failed")
             data = overview(None, c, now, lang)
         weekdays = self._weekdays(lang)
-        body = views.dashboard(t, data, plan=package_of(raw), health=self.health() if self.health else None,
+        body = views.dashboard(t, data, plan=c["package"], plan_until=c.get("package_until"), health=self.health() if self.health else None,
                                versions=len(self.store.versions()), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                                now=now, weekdays=weekdays, bot=str(c.get("telegram_bot_username") or "").lstrip("@"))
         return self._page(request, raw, "dashboard", body, self._flash(request, raw))
@@ -294,7 +294,7 @@ class AdminApp:
     def _render(self, request, name: str, raw: dict, values, errors: dict, flash=None, status: int = 200, active_lang=None,
                 add: bool = False, opened: int | None = None, removed: dict | None = None):
         t, lang = self._t(raw)
-        c, langs = resolve(dict(raw), fill=False), raw["languages"]
+        c, langs = resolve(self.store.with_plan(raw), fill=False), raw["languages"]
         main = raw.get("default_language") or langs[0]
         csrf = self.auth.session(request.cookies.get(COOKIE)).csrf
         get = lambda n, default="": values.get(n, default) or default  # noqa: E731
