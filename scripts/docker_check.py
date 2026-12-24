@@ -6,10 +6,12 @@ Its containers, volumes and image have their own names and are removed at the en
 not touched. Needs Docker with Compose, and nothing else."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PORT = "8098"
 URL = f"http://127.0.0.1:{PORT}"
+HTTP, HTTPS = "8097", "8096"             # instead of 80 and 443, which may be taken on this machine
+SAFE_URL = f"https://localhost:{HTTPS}"  # for this name Caddy makes the certificate itself
 PASSWORD = "only for this check 123"
 PHONE = "+99312000000"
 SECRET = "must-not-be-in-the-image"
@@ -57,19 +61,28 @@ class Kit:
 class Visitor:
     """Someone with a browser: keeps cookies and the chat's token."""
 
-    def __init__(self):
-        self.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())).open
-        self.token = ""
+    def __init__(self, url: str = URL, trusts: str | None = None):
+        self.url, self.token, self.cookies = url, "", CookieJar()
+        tls = urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=trusts))
+        self.open = urllib.request.build_opener(tls, urllib.request.HTTPCookieProcessor(self.cookies)).open
 
     def get(self, path: str) -> str:
-        return self.open(URL + path, timeout=10).read().decode()
+        return self.open(self.url + path, timeout=10).read().decode()
 
     def post(self, path: str, **form: str) -> str:
-        return self.open(URL + path, urllib.parse.urlencode(form).encode(), timeout=30).read().decode()
+        return self.open(self.url + path, urllib.parse.urlencode(form).encode(), timeout=30).read().decode()
+
+    def wrong_password(self, pretends: str) -> int:
+        """The status of the answer to a wrong password, from someone who says to be at the address `pretends`."""
+        ask = urllib.request.Request(self.url + "/admin/login", b"password=wrong", {"X-Forwarded-For": pretends})
+        try:
+            return self.open(ask, timeout=10).status
+        except urllib.error.HTTPError as ex:
+            return ex.code
 
     def chat(self, **say: str) -> list[dict]:
         head = {"Content-Type": "application/json", **({"X-Chat-Token": self.token} if self.token else {})}
-        got = json.load(self.open(urllib.request.Request(URL + "/chat/api/send", json.dumps({"lang": "en", **say}).encode(), head), timeout=10))
+        got = json.load(self.open(urllib.request.Request(self.url + "/chat/api/send", json.dumps({"lang": "en", **say}).encode(), head), timeout=10))
         self.token = got.get("token") or self.token
         return got["replies"]
 
@@ -95,11 +108,20 @@ def copy_repository(to: Path) -> None:
     (to / "data" / "clinic.db").write_text(SECRET, encoding="utf-8")
 
 
-def check(kit: Kit) -> None:
-    def done(what: str, since: list[float] = [time.monotonic()]) -> None:  # noqa: B006
-        print(f"ok   {what} ({time.monotonic() - since[0]:.0f} s)", flush=True)
-        since[0] = time.monotonic()
+class Steps:
+    """Prints each step that worked, with the time it took."""
 
+    def __init__(self):
+        self.since = time.monotonic()
+
+    def __call__(self, what: str) -> None:
+        print(f"ok   {what} ({time.monotonic() - self.since:.0f} s)", flush=True)
+        self.since = time.monotonic()
+
+
+def check(kit: Kit) -> Visitor:
+    """The kit without a domain. Returns the patient, whose booking is still there."""
+    done = Steps()
     kit.compose("build", "--quiet")
     done("the image is built")
     kit.compose("up", "-d", "--wait", "--wait-timeout", "90")
@@ -154,12 +176,73 @@ def check(kit: Kit) -> None:
     assert PHONE.removeprefix("+") in Visitor().get("/"), "the doctor's settings are gone"
     assert 'name="csrf"' in _login().get("/admin/contacts"), "the password is gone"
     done("the copy is restored, and everything is there in a new container")
+    return patient
 
 
-def _login() -> Visitor:
-    v = Visitor()
+def _login(*where: str) -> Visitor:
+    v = Visitor(*where)
     v.post("/admin/login", password=PASSWORD)
     return v
+
+
+# a wrong password from another machine (the app's container), through Caddy
+ELSEWHERE = """import socket, ssl
+c = ssl._create_unverified_context().wrap_socket(socket.create_connection(("caddy", 443), 5), server_hostname="localhost")
+c.sendall(b"POST /admin/login HTTP/1.1\\r\\nHost: localhost\\r\\nContent-Type: application/x-www-form-urlencoded\\r\\nContent-Length: 14\\r\\nConnection: close\\r\\n\\r\\npassword=wrong")
+print(c.recv(100).split()[1].decode())"""
+
+
+def check_https(kit: Kit, patient: Visitor) -> None:
+    """One more line in .env turns HTTPS on, for an installation that already has its bookings."""
+    done = Steps()
+    assert kit.compose("ps", "--services").split() == ["app"], "Caddy runs without a domain"
+    with (kit.folder / ".env").open("a", encoding="utf-8") as f:
+        f.write("DOMAIN=localhost\n")
+    services = json.loads(kit.compose("config", "--format", "json"))["services"]
+    doors = {(p.get("host_ip"), p["published"]) for s in services.values() for p in s.get("ports", [])}
+    assert doors == {("127.0.0.1", PORT), ("0.0.0.0", "80"), ("0.0.0.0", "443")}, doors
+    (kit.folder / "compose.override.yaml").write_text(
+        f'services: {{caddy: {{ports: !override ["127.0.0.1:{HTTP}:80", "127.0.0.1:{HTTPS}:443"]}}}}\n', encoding="utf-8")
+    kit.compose("up", "-d", "--wait", "--wait-timeout", "90")
+    root = "/data/caddy/pki/authorities/local/root.crt"
+    ca = kit.compose("exec", "-T", "caddy", "sh", "-c", f"for i in 1 2 3 4 5 6 7 8 9; do [ -s {root} ] && break; sleep 1; done; cat {root}")
+    safe = (SAFE_URL, ca)
+    assert "<html" in Visitor(*safe).get("/")
+    plain = http.client.HTTPConnection("127.0.0.1", int(HTTP), timeout=10)
+    plain.request("GET", "/", headers={"Host": "localhost"})
+    assert (plain.getresponse().getheader("Location") or "").startswith("https://localhost"), "http does not lead to https"
+    assert "https://localhost/admin/new-password?t=" in kit.bot("password-link"), "the doctor's links do not have the public address"
+    done("one line turns HTTPS on: only 80 and 443 are open, and http leads to https")
+
+    doctor = _login(*safe)
+    assert [c.secure for c in doctor.cookies] == [True], "the cookie of the admin panel is not Secure"
+    page = doctor.get("/admin/bookings")
+    booking = re.search(r'name="appt" value="(\d+)"><input type="hidden" name="do" value="cancel"', page)
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page)
+    assert booking and csrf, "the booking is not in the panel"
+    patient.url, patient.open = SAFE_URL, Visitor(*safe).open
+    head = {"X-Chat-Token": patient.token}
+    seen = json.load(patient.open(urllib.request.Request(SAFE_URL + "/chat/api/inbox", headers=head), timeout=10))["messages"]
+    after = max((m["id"] for m in seen), default=0)
+    with patient.open(urllib.request.Request(f"{SAFE_URL}/chat/api/stream?after={after}", headers=head), timeout=8) as stream:
+        assert stream.readline().startswith(b"retry"), "the stream does not open"
+        sent = time.monotonic()
+        doctor.post("/admin/bookings/action", csrf=csrf[1], appt=booking[1], do="cancel", reason="Docker check")
+        while b"Docker check" not in (line := stream.readline()):
+            assert line and not line.startswith(b": ping"), "the message did not come through"
+        assert time.monotonic() - sent < 5, "the message was held back on the way"
+    done("the doctor's cookie is Secure, and a message reaches the open chat at once")
+
+    tries = [Visitor(*safe).wrong_password(f"198.51.100.{n}") for n in range(6)]
+    assert tries == [403] * 5 + [429], f"made-up addresses get around the limit: {tries}"
+    other = kit.compose("exec", "-T", "app", "python", "-c", ELSEWHERE).strip()
+    assert other == "403", f"one visitor's wrong passwords lock out the others: {other}"
+    done("a made-up address does not get around the password limit, and others are not locked out")
+
+    kit.compose("down")
+    kit.compose("up", "-d", "--wait", "--wait-timeout", "90")
+    assert kit.compose("exec", "-T", "caddy", "cat", root) == ca, "the certificates are gone"
+    done("the certificates are kept")
 
 
 def main() -> int:
@@ -167,7 +250,7 @@ def main() -> int:
     kit = Kit(folder)
     try:
         copy_repository(folder)
-        check(kit)
+        check_https(kit, check(kit))
         print("Everything works.")
         return 0
     except (AssertionError, urllib.error.URLError, OSError) as ex:

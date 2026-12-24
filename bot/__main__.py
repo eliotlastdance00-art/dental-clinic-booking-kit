@@ -9,6 +9,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import signal
 import sqlite3
 import sys
@@ -166,8 +167,16 @@ def web_port() -> int:
     return int(os.getenv("WEB_PORT", "").strip() or 8080)
 
 
+_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+_NAME = re.compile(rf"({_LABEL}\.)*(?![0-9]+$){_LABEL}", re.I)         # a name, not a number like 203.0.113.9
+
+
 def base_url() -> str:
-    """The panel's address for the links the doctor gets."""
+    """The panel's address for the links the doctor gets. DOMAIN is the public name, always with HTTPS."""
+    if domain := os.getenv("DOMAIN", "").strip():
+        if not _NAME.fullmatch(domain):
+            sys.exit(f"DOMAIN must be the name alone, without https:// and /, for example dr-karayeva.example. Now it is: {domain}")
+        return f"https://{domain}"
     return os.getenv("ADMIN_BASE_URL", f"http://{os.getenv('WEB_HOST', '127.0.0.1')}:{web_port()}").rstrip("/")
 
 

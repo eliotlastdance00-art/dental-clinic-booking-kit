@@ -1,5 +1,6 @@
 # The kit on one server, for one doctor:   docker compose up -d --wait
 # Settings (bot token ...) come from .env, see .env.example. It works without that file too.
+# DOMAIN=dr-karayeva.example in .env also starts Caddy, which gets the certificate and serves the kit over HTTPS.
 name: dental-kit
 
 services:
@@ -17,6 +18,8 @@ services:
       WEB_HOST: 0.0.0.0
       WEB_PORT: "8080"
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://127.0.0.1:${KIT_PORT:-8080}}
+      DOMAIN: ${DOMAIN:-}
+      WEB_TRUST_PROXY: ${WEB_TRUST_PROXY:-${DOMAIN:+1}}     # behind Caddy: it tells the visitor's address
     ports:
       - "127.0.0.1:${KIT_PORT:-8080}:8080"      # only this machine; Docker opens other ports past the firewall
     volumes:
@@ -29,6 +32,28 @@ services:
     logging:
       driver: local           # keeps the last logs only; the default would fill the disk
 
+  caddy:
+    image: caddy:2
+    scale: 0${DOMAIN:+1}      # 01 with a domain, 0 without one
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    command: [caddy, reverse-proxy, --from, "${DOMAIN:-localhost}", --to, "app:8080"]
+    ports:                    # IPv4 only: over IPv6 Docker can show all visitors as one address, and the limits would hit everyone
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - certificates:/data    # kept, because Let's Encrypt gives only 5 a week for the same name
+    read_only: true
+    tmpfs: /config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+
 volumes:
   data:
   backups:
+  certificates:
