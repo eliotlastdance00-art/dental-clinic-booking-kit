@@ -6,6 +6,7 @@ FROM python:3.13-slim
 # the website is built again whenever the doctor saves something; that needs only the node program itself
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 
+LABEL org.opencontainers.image.source=https://github.com/eliotlastdance00-art/dental-clinic-booking-kit
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt

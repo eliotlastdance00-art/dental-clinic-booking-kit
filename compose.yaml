@@ -1,12 +1,12 @@
-# The kit on one server, for one doctor:   docker compose up -d --wait
+# The kit on one server, for one doctor:   ./update.sh   or   docker compose up -d --wait
 # Settings (bot token ...) come from .env, see .env.example. It works without that file too.
 # DOMAIN=dr-karayeva.example in .env also starts Caddy, which gets the certificate and serves the kit over HTTPS.
 name: dental-kit
 
 services:
   app:
-    build: .
-    image: ${KIT_IMAGE:-dental-clinic-booking-kit}
+    image: ${KIT_IMAGE:-ghcr.io/eliotlastdance00-art/dental-clinic-booking-kit}:0.4.0
+    build: .                  # only when that image cannot be downloaded, or with: docker compose up --build
     restart: unless-stopped
     env_file:
       - path: .env

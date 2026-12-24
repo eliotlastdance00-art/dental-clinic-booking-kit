@@ -1,0 +1,67 @@
+# A tag like v0.4.0 publishes that version: git tag v0.4.0 && git push origin v0.4.0
+# The image is tried on both kinds of processor first, and exactly the image that was tried is published.
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/eliotlastdance00-art/dental-clinic-booking-kit
+jobs:
+  image:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, machine: ubuntu-latest }
+          - { arch: arm64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version of the kit
+        run: |
+          version=$(python3 -c 'import bot; print(bot.__version__)')
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::The tag is $GITHUB_REF_NAME, but bot/__init__.py and compose.yaml say $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: python3 scripts/docker_check.py --keep-image
+      - name: Publish the image that was tried
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "kit-check:$VERSION" "$IMAGE:$VERSION-${{ matrix.arch }}"
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+  publish:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: One name for both kinds of processor
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$version" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+  guide:
+    # what the README tells a new provider to do, on a clean machine and without a login
+    needs: publish
+    strategy:
+      matrix:
+        machine: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
+    steps:
+      - name: Everybody can download the image
+        run: |
+          docker pull "$IMAGE:${GITHUB_REF_NAME#v}" || { echo "::error::The image is not public. On GitHub: Packages, dental-clinic-booking-kit, Package settings, Change visibility, Public. Then run this job again."; exit 1; }
+      - run: |
+          git clone "https://github.com/$GITHUB_REPOSITORY.git"
+          cd dental-clinic-booking-kit
+          ./update.sh "$GITHUB_REF_NAME" | tee said.txt
+          grep -q "Version $GITHUB_REF_NAME is running" said.txt
+          ! grep -q "built here" said.txt
+          docker compose exec -T app python -m bot password-link
+          curl -fsS http://127.0.0.1:8080/ | grep -q "<html"
