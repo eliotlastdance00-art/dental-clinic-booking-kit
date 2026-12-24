@@ -62,6 +62,6 @@ jobs:
           cd dental-clinic-booking-kit
           ./update.sh "$GITHUB_REF_NAME" | tee said.txt
           grep -q "Version $GITHUB_REF_NAME is running" said.txt
-          ! grep -q "built here" said.txt
+          if grep -q "built here" said.txt; then echo "::error::The published image was not used"; exit 1; fi
           docker compose exec -T app python -m bot password-link
           curl -fsS http://127.0.0.1:8080/ | grep -q "<html"
