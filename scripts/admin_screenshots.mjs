@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 
 const [linkFile = "admin-login.txt", out = "admin-screenshots", list = "/admin/contacts"] = process.argv.slice(2);
 const paths = list.split(",");
-const slug = (p) => p.replace(/^\/admin\/?/, "") || "overview";
+const slug = (p) => p.replace(/^\/admin\/?/, "").replaceAll("/", "-") || "overview";
 mkdirSync(out, { recursive: true });
 const link = readFileSync(linkFile, "utf8").trim();
 const base = new URL(link).origin;

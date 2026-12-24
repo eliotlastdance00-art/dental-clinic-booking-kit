@@ -137,6 +137,11 @@ class Engine:
                     name=html.escape(row["name"]), phone=html.escape(row["phone"]))
 
     @staticmethod
+    def clean_name(raw: str) -> str | None:
+        name = " ".join(raw.split())[:60]
+        return name if len(name) >= 2 else None
+
+    @staticmethod
     def clean_phone(raw: str) -> str | None:
         s = raw.strip()
         digits = re.sub(r"\D", "", s)
@@ -533,8 +538,8 @@ class Engine:
         ctx.say(self.t(ctx.lang, "enter_name"))
 
     def got_name(self, ctx: _Ctx, raw: str) -> None:
-        name = " ".join(raw.split())[:60]
-        if len(name) < 2:
+        name = self.clean_name(raw)
+        if not name:
             ctx.say(self.t(ctx.lang, "enter_name"))
             return
         ctx.state.update(name=name, step="phone")
@@ -682,7 +687,7 @@ class Engine:
         if not row or row["status"] != "booked" or datetime.strptime(row["start"], FMT) <= self.now():
             ctx.say(self.t(lang, "owner_cancel_gone") if appt_id.isdigit() else self.t(lang, "drop_usage"))
             return
-        ctx.say(self.t(lang, "owner_cancel_ask", **self.appt_fields(lang, row)),
+        ctx.say(self.t(lang, "owner_cancel_ask" if row["chat_key"] else "owner_cancel_ask_call", **self.appt_fields(lang, row)),
                 [[Button(self.t(lang, "owner_cancel_yes"), f"ocxy:{row['id']}"), Button(self.t(lang, "owner_keep"), f"okeep:{row['id']}")]])
 
     def owner_keep(self, ctx: _Ctx, appt_id: str) -> None:
@@ -706,12 +711,16 @@ class Engine:
         if not row:
             ctx.say(self.t(lang, "owner_cancel_gone"))
             return
-        ctx.say(self.t(lang, "owner_cancel_done", **self.appt_fields(lang, row)))
+        ctx.say(self.t(lang, "owner_cancel_done" if row["chat_key"] else "owner_cancel_done_call", **self.appt_fields(lang, row)))
         ctx.turn.pushes.extend(outs)
 
     @staticmethod
     def starts(row) -> datetime:
         return datetime.strptime(row["start"], FMT)
+
+    def to_patient(self, row, body: str) -> list[Outbound]:
+        """A message about this booking, useful until it starts. None when the doctor added it: there is no chat."""
+        return [Outbound(row["channel"], row["chat_key"], Reply(body), until=self.starts(row))] if row["chat_key"] else []
 
     # ---- shared by Telegram (owner_cancel) and the admin panel's Bookings page, so both follow the same rules ----
     def doctor_cancel(self, appt_id: int, reason: str | None = None) -> tuple:
@@ -724,7 +733,7 @@ class Engine:
         body = self.t(plang, "appt_cancelled_by_doctor", date=f["date"], time=f["time"], phone=html.escape(self.c.get("phone", "")))
         if reason:
             body += "\n" + self.t(plang, "appt_cancel_reason", reason=html.escape(reason))
-        return row, [Outbound(row["channel"], row["chat_key"], Reply(body), until=self.starts(row))] + self.offer_freed_slot(row)
+        return row, self.to_patient(row, body) + self.offer_freed_slot(row)
 
     def doctor_restore(self, appt_id: int) -> tuple:
         """Undo a cancellation made by the doctor: only if the time is still ahead and free. Tells the patient."""
@@ -735,7 +744,7 @@ class Engine:
         f = self.appt_fields(plang, row)
         body = self.t(plang, "appt_restored_by_doctor", date=f["date"], time=f["time"], service=f["service"],
                       phone=html.escape(self.c.get("phone", "")))
-        return row, [Outbound(row["channel"], row["chat_key"], Reply(body), until=self.starts(row))]
+        return row, self.to_patient(row, body)
 
     def block_cmd(self, ctx: _Ctx, arg: str, unblock: bool) -> None:
         """/block YYYY-MM-DD closes a day (vacation, conference, sick day); /unblock opens it again."""

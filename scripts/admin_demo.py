@@ -17,7 +17,7 @@ from bot import usage  # noqa: E402
 from bot.admin.auth import Auth  # noqa: E402
 from bot.admin.store import SettingsStore  # noqa: E402
 from bot.core import Engine  # noqa: E402
-from bot.storage import Storage  # noqa: E402
+from bot.storage import PANEL, Storage  # noqa: E402
 from bot.web.server import AdminApp  # noqa: E402
 
 PORT = 8099
@@ -39,6 +39,9 @@ def demo_db(path: Path, timezone: str) -> Storage:
     tomorrow = day + timedelta(days=1)
     book(tomorrow.replace(hour=10), "Batyr Demo", campaign="flyer")
     book(tomorrow.replace(hour=12), "Ogulgerek Demo")
+    phoned = db.book(user_key=PANEL, channel=PANEL, chat_key="", lang="en", service_id="consult", start=tomorrow.replace(hour=14),
+                     end=tomorrow.replace(hour=14, minute=30), name="Jeren Demo", phone="+99363000000", now=now, confirmed=True)
+    db.log_change(phoned, "add", {}, now - timedelta(minutes=30))            # the doctor added it for a patient who called
     book(tomorrow.replace(hour=16), "Anna Demo", service="diagnostics", minutes=60)
     rows = db.appointments_between(tomorrow, tomorrow + timedelta(days=1))
     db.confirm_by_owner(rows[0]["id"], now)                                  # a confirmed one, logged so Undo shows

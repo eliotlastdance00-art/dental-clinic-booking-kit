@@ -14,6 +14,7 @@ from pathlib import Path
 
 FMT = "%Y-%m-%dT%H:%M"
 DOCTOR = "doctor"
+PANEL = "panel"         # channel of a booking the doctor added for a patient who called; it has no chat (chat_key "")
 VERSION = 1      # of the tables below, kept in the database. Raise it with every change of SCHEMA or _migrate
 
 
@@ -268,7 +269,8 @@ class Storage:
 
     def book(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str,
              start: datetime, end: datetime, name: str, phone: str, now: datetime,
-             limits: dict | None = None, origin: str | None = None, campaign: str | None = None) -> int | None:
+             limits: dict | None = None, origin: str | None = None, campaign: str | None = None,
+             confirmed: bool = False) -> int | None:
         """Insert an appointment unless it overlaps another booked one. Atomic: the overlap and the limits are checked
         in the same transaction as the insert, so two quick requests cannot both pass.
 
@@ -288,8 +290,10 @@ class Storage:
                 cur.execute("ROLLBACK")
                 raise BookingLimit()
             cur.execute("INSERT INTO appointments (user_id, chat_id, user_key, channel, chat_key, lang, service_id, doctor_id, "
-                        "start, end, name, phone, created_at, phone_key, origin, campaign) VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT), pkey, origin, campaign))
+                        "start, end, name, phone, created_at, phone_key, origin, campaign, confirmed) "
+                        "VALUES (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (user_key, channel, chat_key, lang, service_id, DOCTOR, s, e, name, phone, now.strftime(FMT), pkey, origin, campaign,
+                         int(confirmed)))
             new_id = cur.lastrowid
             cur.execute("COMMIT")
             return new_id
@@ -298,6 +302,12 @@ class Storage:
         except Exception:
             cur.execute("ROLLBACK")
             raise
+
+    def same_from_panel(self, service_id: str, start: datetime, name: str, phone: str) -> int | None:
+        """The booking the doctor has just added with the same words: the button was pressed twice."""
+        row = self.db.execute("SELECT id FROM appointments WHERE status = 'booked' AND channel = ? AND service_id = ? AND start = ? "
+                              "AND name = ? AND phone_key = ?", (PANEL, service_id, start.strftime(FMT), name, phone_key(phone))).fetchone()
+        return row["id"] if row else None
 
     @staticmethod
     def _over_limit(cur, limits: dict, user_key: str, pkey: str, origin: str | None, now: datetime) -> bool:
@@ -435,7 +445,8 @@ class Storage:
         """Reminders whose time has come. Reminders that were already in the past when the
         appointment was booked are marked as handled without being sent."""
         due = []
-        rows = self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND start > ?", (now.strftime(FMT),)).fetchall()
+        rows = self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND start > ? AND chat_key != ''",
+                               (now.strftime(FMT),)).fetchall()
         for r in rows:
             sent = set(filter(None, r["reminders"].split(",")))
             start, created = _dt(r["start"]), _dt(r["created_at"])
@@ -454,7 +465,7 @@ class Storage:
         """Reminders that should have gone out more than `grace_minutes` ago but were not sent (read-only)."""
         late = now - timedelta(minutes=grace_minutes)
         n = 0
-        for r in self.db.execute("SELECT start, created_at, reminders FROM appointments WHERE status = 'booked' AND start > ?",
+        for r in self.db.execute("SELECT start, created_at, reminders FROM appointments WHERE status = 'booked' AND start > ? AND chat_key != ''",
                                  (now.strftime(FMT),)):
             sent = set(filter(None, r["reminders"].split(",")))
             start, created = _dt(r["start"]), _dt(r["created_at"])
@@ -536,7 +547,7 @@ class Storage:
     def due_feedback(self, now: datetime, delay_hours: float) -> list[sqlite3.Row]:
         upper = (now - timedelta(hours=delay_hours)).strftime(FMT)
         lower = (now - timedelta(days=3)).strftime(FMT)  # don't ask about old visits (e.g. after downtime)
-        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND feedback_sent = 0 AND end <= ? AND end >= ? "
+        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND feedback_sent = 0 AND end <= ? AND end >= ? AND chat_key != '' "
                                "AND (attended IS NULL OR attended = 1)",
                                (upper, lower)).fetchall()
 
@@ -555,15 +566,15 @@ class Storage:
         if not recall_months:
             return out
         marks = ",".join("?" * len(recall_months))
-        rows = self.db.execute(f"SELECT * FROM appointments WHERE status = 'booked' AND recall_sent = 0 AND end <= ? AND service_id IN ({marks}) "
+        rows = self.db.execute(f"SELECT * FROM appointments WHERE status = 'booked' AND recall_sent = 0 AND end <= ? AND service_id IN ({marks}) AND chat_key != '' "
                                "AND (attended IS NULL OR attended = 1)",
                                (now.strftime(FMT), *recall_months)).fetchall()
         for r in rows:
             due_at = _dt(r["end"]) + timedelta(days=round(30.44 * recall_months[r["service_id"]]))
             if due_at > now:
                 continue
-            later = self.db.execute("SELECT 1 FROM appointments WHERE user_key = ? AND status = 'booked' AND start > ? LIMIT 1",
-                                    (r["user_key"], r["end"])).fetchone()
+            later = self.db.execute("SELECT 1 FROM appointments WHERE (user_key = ? OR channel = ? AND phone_key = ?) "
+                                    "AND status = 'booked' AND start > ? LIMIT 1", (r["user_key"], PANEL, r["phone_key"], r["end"])).fetchone()
             if later:  # the patient already came back or booked again
                 self.mark_recall_sent(r["id"])
                 continue

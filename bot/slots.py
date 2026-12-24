@@ -60,9 +60,11 @@ def candidate_starts(clinic: dict, day: date, duration: int) -> list[datetime]:
     return out
 
 
-def free_starts(clinic: dict, day: date, duration: int, busy: list[tuple[datetime, datetime]], now: datetime) -> list[datetime]:
-    """Candidate starts minus the past/too-soon ones and those overlapping existing appointments."""
-    earliest = now + timedelta(minutes=clinic["booking"].get("min_notice_minutes", 0))
+def free_starts(clinic: dict, day: date, duration: int, busy: list[tuple[datetime, datetime]], now: datetime,
+                notice: int | None = None) -> list[datetime]:
+    """Candidate starts minus the past/too-soon ones and those overlapping existing appointments.
+    `notice`: minutes from now, instead of what patients have to keep."""
+    earliest = now + timedelta(minutes=clinic["booking"].get("min_notice_minutes", 0) if notice is None else notice)
     length = timedelta(minutes=duration)
     return [t for t in candidate_starts(clinic, day, duration)
             if t >= earliest and not any(_overlaps(t, t + length, bs, be) for bs, be in busy)]
@@ -78,11 +80,12 @@ def service_duration(clinic: dict, service_id: str) -> int:
     return next(s["duration"] for s in clinic["services"] if s["id"] == service_id)
 
 
-def free_times(clinic: dict, day: date, service_id: str, busy: Busy, blocked: Blocked, now: datetime) -> list[datetime]:
+def free_times(clinic: dict, day: date, service_id: str, busy: Busy, blocked: Blocked, now: datetime,
+               notice: int | None = None) -> list[datetime]:
     """Every free start time for the service on `day` (empty if the day is closed)."""
     if blocked(day):
         return []
-    return free_starts(clinic, day, service_duration(clinic, service_id), busy(day), now)
+    return free_starts(clinic, day, service_duration(clinic, service_id), busy(day), now, notice)
 
 
 def earliest_slot(clinic: dict, service_id: str, busy: Busy, blocked: Blocked, now: datetime) -> datetime | None:

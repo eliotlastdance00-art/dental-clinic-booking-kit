@@ -26,7 +26,7 @@ jobs:
         run: |
           python scripts/admin_demo.py admin-login.txt &
           for i in $(seq 1 30); do test -s admin-login.txt && curl -sf http://127.0.0.1:8099/ >/dev/null && break; sleep 1; done
-      - run: node scripts/admin_screenshots.mjs admin-login.txt admin-screenshots /admin/,/admin/bookings,/admin/chat,/admin/campaigns,/admin/profile,/admin/contacts,/admin/hours,/admin/services,/admin/media,/admin/appearance,/admin/prices
+      - run: node scripts/admin_screenshots.mjs admin-login.txt admin-screenshots /admin/,/admin/bookings,/admin/bookings/new,/admin/chat,/admin/campaigns,/admin/profile,/admin/contacts,/admin/hours,/admin/services,/admin/media,/admin/appearance,/admin/prices
       - uses: actions/upload-artifact@v4
         with:
           name: admin-screenshots

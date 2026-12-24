@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -24,7 +24,7 @@ from ..core.plans import enabled, web_chat_settings
 from ..storage import Storage
 from . import views
 from .access import COOKIE, FORM, OPEN, Access
-from .bookings import REASON_MAX, ActionError, Desk, parse_day
+from .bookings import REASON_MAX, ActionError, AddError, Desk, parse_day
 from .overview import overview
 from .uploads import VIDEO_MAX, check
 
@@ -63,13 +63,14 @@ class AdminApp:
         texts = self.locales.get(lang, self.locales["en"])["admin"]
         return (lambda key: texts.get(key) or self.locales["en"]["admin"].get(key, key)), lang
 
-    def _page(self, request, raw: dict, active: str, body: str, flash=None, status: int = 200) -> web.Response:
+    def _page(self, request, raw: dict, active: str, body: str, flash=None, status: int = 200,
+              title: str | None = None) -> web.Response:
         t, lang = self._t(raw)
         sid = request.cookies.get(COOKIE)
         doctor = resolve(dict(raw))["name"]
         langs = [(code, self.locales.get(code, {}).get("language_name", code)) for code in raw.get("languages", [])]
         html = views.layout(t, doctor=doctor, active=active, body=body, csrf=self.auth.session(sid).csrf, flash=flash, lang=lang,
-                            langs=langs)
+                            langs=langs, title=title)
         return web.Response(text=html, content_type="text/html", status=status)
 
     def _flash(self, request, raw: dict):
@@ -189,9 +190,9 @@ class AdminApp:
         now = self._now(c)
         first = parse_day(request.query.get("from"), now.date())
         flash = None
-        if request.query.get("done") in ("confirm", "cancel", "visited", "no_show", "undo"):
+        if request.query.get("done") in ("add", "confirm", "cancel", "cancel_call", "visited", "no_show", "undo"):
             flash = ("ok", t("bk_done_" + request.query["done"]))
-        elif request.query.get("err") in ("bk_gone", "bk_read_only", "bk_reason_long", "bk_undo_gone", "bk_undo_taken"):
+        elif request.query.get("err") in ("bk_gone", "bk_read_only", "bk_reason_long", "bk_undo_gone", "bk_undo_taken", "bk_undo_past"):
             flash = ("error", t(request.query["err"]))
         try:
             days, changes = self.desk.days(c, lang, first, now), self.desk.changes(c, lang)
@@ -217,10 +218,40 @@ class AdminApp:
         if not appt.isdigit():
             raise web.HTTPBadRequest()
         try:
-            await self.desk.act(int(appt), action, self._now(resolve(self.store.load_raw())), str(form.get("reason", "")))
+            done = await self.desk.act(int(appt), action, self._now(resolve(self.store.load_raw())), str(form.get("reason", "")))
         except ActionError as err:
             raise self._back_to_bookings(form, err=str(err), appt=appt)
-        raise self._back_to_bookings(form, done=action, appt=appt)
+        raise self._back_to_bookings(form, done=done, appt=appt)
+
+    async def booking_new(self, request: web.Request):
+        """Add a booking. "Show free times" posts the same form, so nothing typed is lost (and no name lands in a URL)."""
+        if not self.desk.can_edit:
+            raise web.HTTPSeeOther("/admin/bookings?err=bk_read_only")
+        raw = self.store.load_raw()
+        t, lang = self._t(raw)
+        c = resolve(dict(raw))
+        now = self._now(c)
+        form = request[FORM] if request.method == "POST" else request.query
+        op, errors = str(form.get("op", "add")), {}
+        if request.method == "POST" and op == "add":
+            try:
+                new = self.desk.add(form, now)
+            except AddError as err:
+                errors = err.errors
+            else:
+                raise web.HTTPSeeOther(f'/admin/bookings?from={self.db.get(new)["start"][:10]}&done=add#b{new}')
+        services = [(s["id"], f'{text(s["name"], lang, c["default_language"])} ({s["duration"]} {t("add_minutes")})') for s in c["services"]]
+        draft = {k: str(form.get(k, "")) for k in ("service", "time", "name", "phone")}
+        if draft["service"] not in dict(services):
+            draft["service"] = services[0][0]
+        asked = op.removeprefix("day:") if op.startswith("day:") else form.get("day")
+        day = parse_day(asked, now.date()) if asked else (self.desk.next_free(draft["service"], now.date() - timedelta(days=1), now) or now.date())
+        free = self.desk.free(draft["service"], day, now)
+        body = views.booking_new(t, services, draft, errors, day=day, free=free, today=now.date(), weekdays=self._weekdays(lang),
+                                 next_day=None if free else self.desk.next_free(draft["service"], day, now),
+                                 csrf=self.auth.session(request.cookies.get(COOKIE)).csrf)
+        return self._page(request, raw, "bookings", body, ("error", t("errors_found")) if errors else None, 400 if errors else 200,
+                          title=t("add_title"))
 
     async def booking_undo(self, request: web.Request):
         form = request[FORM]
@@ -473,6 +504,7 @@ class AdminApp:
         app.router.add_post("/admin/language", self.language)
         app.router.add_get(r"/admin/{name:admin|dirty}.js", self.script)
         app.router.add_get("/admin/bookings", self.bookings)
+        app.router.add_route("*", "/admin/bookings/new", self.booking_new)
         app.router.add_post("/admin/bookings/action", self.booking_action)
         app.router.add_post("/admin/bookings/undo", self.booking_undo)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
