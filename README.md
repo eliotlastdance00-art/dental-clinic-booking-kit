@@ -172,6 +172,7 @@ bot/stats.py, money.py statistics, CSV export, currency formatting
 site/                  static website (see Architecture above)
 scripts/build_site.sh  resolves the config, copies the site and pre-renders it into _site/ (needs Python 3 and Node 18+)
 Dockerfile, compose.yaml   the whole kit in a container (see Run in Docker); scripts/docker_check.py tries it out
+update.sh              installs and updates the kit on a server; scripts/update_check.py tries it out
 tests/                 pytest suite; tests/js: node --test for the website
 ```
 
@@ -194,6 +195,68 @@ Nothing waits for Telegram. It connects in the background and is tried again unt
 | No bot token | work | in the chat | none: the doctor sees bookings and questions in the admin panel |
 | Telegram cannot be reached | work | in the chat | wait and go out later (see [When a message cannot be sent](#when-a-message-cannot-be-sent)) |
 
+## Put it on a server, step by step
+
+For somebody who is not a programmer. One server is for one doctor. In the commands, replace `dr-karayeva.example` with your own name.
+
+**1. Rent a server** with Ubuntu and a public IPv4 address. The kit is small: measured without visitors it takes about 41 MB of memory, and its image 422 MB of the disk. In the firewall on the website of the hosting company, open ports 22, 80 and 443.
+
+**2. Buy a domain** and point it to the server: in its DNS settings add an `A` record with the IPv4 address. Add no `AAAA` record. It can take a while until the whole world sees it.
+
+**3. Connect to the server.** Open a terminal on your computer (on Windows: PowerShell). The hosting company gives the user name, often `root` or `ubuntu`, and the address:
+
+```bash
+ssh root@203.0.113.10
+```
+
+When the user name is not `root`, type `sudo -i` next. All commands from here on are typed on the server.
+
+**4. Install Docker**: copy the commands under "Install using the apt repository" from [Docker's page for Ubuntu](https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository). Afterwards this shows two versions, 25 or newer and 2.24 or newer:
+
+```bash
+docker version --format '{{.Server.Version}}' && docker compose version --short
+```
+
+**5. Install the kit:**
+
+```bash
+apt install -y git
+git clone https://github.com/eliotlastdance00-art/dental-clinic-booking-kit.git
+cd dental-clinic-booking-kit
+echo "DOMAIN=dr-karayeva.example" >> .env
+./update.sh
+```
+
+At the end it says `Version v… is running.` Open `https://` and your name in a browser: that is the website. When it does not open, see [HTTPS](#https).
+
+**6. Make the link for the doctor's password** and send it to the doctor. It works once, for 24 hours:
+
+```bash
+docker compose exec app python -m bot password-link
+```
+
+**7. Connect the Telegram bot**, if there is one. The kit works without it too. This shows a link that starts with `https://` and is only for you:
+
+```bash
+docker compose logs app | grep -A 1 "To connect a bot"
+```
+
+### Updates
+
+Connect to the server as in step 3, then:
+
+```bash
+cd dental-clinic-booking-kit
+./update.sh
+```
+
+It gets the newest version, makes a copy of the database, starts the new version and waits until it is healthy. The website is away for the few seconds between the old and the new one.
+
+- **When something fails, the last line is the command that helps.** Copy it and press Enter.
+- `./update.sh v0.4.0` goes to that version, also back to it. An older version cannot read a database that a newer one has changed. Then it prints the command that brings back the copy from before the change. Bookings made after that copy are not in it.
+- When the ready image cannot be downloaded from GitHub, the kit is built on the server instead. That takes some minutes.
+- Settings stay in `.env`, and changes to `compose.yaml` belong in a file `compose.override.yaml`. Both survive an update.
+
 ## Run in Docker
 
 Needs [Docker](https://docs.docker.com/engine/install/) 25 or newer with Compose 2.24 or newer, and nothing else. One server, one doctor.
@@ -202,7 +265,7 @@ Needs [Docker](https://docs.docker.com/engine/install/) 25 or newer with Compose
 git clone https://github.com/eliotlastdance00-art/dental-clinic-booking-kit.git
 cd dental-clinic-booking-kit
 cp .env.example .env                 # optional: add the bot token; a setup page can take it later
-docker compose up -d --wait          # builds the image the first time, then starts the kit
+docker compose up -d --wait          # downloads the image, then starts the kit; with --build it uses the files in this folder
 docker compose exec app python -m bot password-link
 ```
 
@@ -221,7 +284,8 @@ The last command prints the link where the doctor sets the password of the admin
 - **Copies on another disk:** `BACKUP_DIR=/mnt/other-disk/dr-karayeva` in `.env`. The folder must belong to the kit's user: `sudo install -d -o 10001 -g 10001 -m 700 /mnt/other-disk/dr-karayeva`.
 - **Healthy** for Docker (`docker compose ps`) means that the program answers and its database opens. Telegram that cannot be reached or a late copy does not count here, because the website and the panel still work: these are in the health report.
 - The program does not run as root, can write only to its volumes, and the image has no token and no patient data.
-- `python scripts/docker_check.py` tries all this in a separate, temporary installation: booking, restart, copy and restore, HTTPS.
+- `python scripts/docker_check.py` tries all this in a separate, temporary installation: booking, restart, copy and restore, HTTPS. `python scripts/update_check.py` does the same for `./update.sh`, with a version that breaks.
+- **A new version** (for the developer): the same number in `bot/__init__.py` and `compose.yaml`, merge, then `git tag v0.4.0 && git push origin v0.4.0`. GitHub tries the image on amd64 and arm64, publishes it, and then follows the guide above on a clean machine.
 
 ### HTTPS
 

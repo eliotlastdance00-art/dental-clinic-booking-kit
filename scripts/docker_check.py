@@ -3,7 +3,7 @@
 
 Copies the repository into a temporary folder, as on a clean server, and goes through what a provider and a patient do.
 Its containers, volumes and image have their own names and are removed at the end; an installation on the same machine is
-not touched. Needs Docker with Compose, and nothing else."""
+not touched. Needs Docker with Compose, and nothing else. With --keep-image the image that was tried stays (for a release)."""
 from __future__ import annotations
 
 import http.client
@@ -35,10 +35,10 @@ SECRET = "must-not-be-in-the-image"
 class Kit:
     """The kit in its own Compose project."""
 
-    def __init__(self, folder: Path):
-        self.folder = folder
+    def __init__(self, folder: Path, name: str = "kit-check", port: str = PORT, image: str | None = None):
+        self.folder, self.image = folder, image or name
         clean = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT")}
-        self.env = {**clean, "COMPOSE_PROJECT_NAME": "kit-check", "KIT_IMAGE": "kit-check", "KIT_PORT": PORT}
+        self.env = {**clean, "COMPOSE_PROJECT_NAME": name, "KIT_IMAGE": self.image, "KIT_PORT": port}
 
     def compose(self, *args: str, ok: bool = True) -> str:
         r = subprocess.run(["docker", "compose", *args], cwd=self.folder, env=self.env, capture_output=True, text=True)
@@ -56,6 +56,13 @@ class Kit:
 
     def shell(self, line: str) -> str:
         return self.compose("exec", "-T", "app", "sh", "-c", line).strip()
+
+    def remove(self, images: bool = True) -> None:
+        """Its containers and volumes, and the images that were built for it. Nothing else on this machine."""
+        subprocess.run(["docker", "compose", "down", "--volumes"], cwd=self.folder, env=self.env, capture_output=True)
+        own = subprocess.run(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", self.image], env=self.env, capture_output=True, text=True).stdout.split()
+        if images and own:
+            subprocess.run(["docker", "image", "rm", *own], env=self.env, capture_output=True)
 
 
 class Visitor:
@@ -97,12 +104,24 @@ def press(patient: Visitor, replies: list[dict], start: str) -> list[dict]:
     return patient.chat(action=found[0])
 
 
-def copy_repository(to: Path) -> None:
+def book(patient: Visitor) -> None:
+    replies = press(patient, patient.chat(action="book"), "svc:")
+    replies = press(patient, replies, "early:")
+    patient.chat(text="Docker Demo")
+    replies = patient.chat(text="+99361000000")
+    press(patient, replies, "confirm")
+    assert any(a.startswith("cxl:") for a in buttons(patient.chat(action="my")))
+
+
+def copy_repository(to: Path, own_files: bool = True) -> None:
+    """The files of the project. With `own_files` also what lies around on a real server and must not get into the image."""
     names = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     for name in filter(None, names.split("\0")):
         if (ROOT / name).is_file():
             (to / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, to / name)
+    if not own_files:
+        return
     (to / ".env").write_text(f"INSTANCE_ID={SECRET}\nDB_PATH=/somewhere/else.db\nWEB_HOST=127.0.0.1\n", encoding="utf-8")    # as without Docker
     (to / "data").mkdir()
     (to / "data" / "clinic.db").write_text(SECRET, encoding="utf-8")
@@ -141,12 +160,7 @@ def check(kit: Kit) -> Visitor:
     done("not root, no foreign files inside, only the data folder can be written")
 
     patient = Visitor()
-    replies = press(patient, patient.chat(action="book"), "svc:")
-    replies = press(patient, replies, "early:")
-    patient.chat(text="Docker Demo")
-    replies = patient.chat(text="+99361000000")
-    press(patient, replies, "confirm")
-    assert any(a.startswith("cxl:") for a in buttons(patient.chat(action="my")))
+    book(patient)
     done("a patient books in the website chat")
 
     link = re.search(r"http\S+/admin/new-password\?t=(\S+)", kit.bot("password-link"))
@@ -259,8 +273,7 @@ def main() -> int:
         print(with_logs.stdout[-3000:])
         return 1
     finally:
-        subprocess.run(["docker", "compose", "down", "--volumes"], cwd=folder, env=kit.env, capture_output=True)
-        subprocess.run(["docker", "image", "rm", kit.env["KIT_IMAGE"]], env=kit.env, capture_output=True)
+        kit.remove(images="--keep-image" not in sys.argv)
         shutil.rmtree(folder, ignore_errors=True)
 
 
