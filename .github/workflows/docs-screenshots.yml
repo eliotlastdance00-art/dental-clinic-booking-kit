@@ -6,7 +6,7 @@ name: README screenshots
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["scripts/docs_screenshots.mjs", "scripts/setup_demo.py", ".github/workflows/docs-screenshots.yml"]
+    paths: ["site/**", "scripts/docs_screenshots.mjs", "scripts/setup_demo.py", ".github/workflows/docs-screenshots.yml"]
 permissions:
   contents: write
 jobs:

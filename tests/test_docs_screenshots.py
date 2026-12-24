@@ -50,3 +50,10 @@ def test_every_readme_picture_exists_and_comes_from_the_script():
     for name in used:
         assert (ROOT / "docs" / "screenshots" / name).is_file(), name
         assert f'"{name}"' in script, f"{name} is not made by scripts/docs_screenshots.mjs"
+
+
+def test_a_helper_price_stays_on_one_line():
+    # seen in mobile-helper.png: at 390 px a long service name squeezed "100 TMT" onto two lines
+    css = (ROOT / "site" / "css" / "organisms.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.helper__list li > span\s*\{([^}]*)\}", css)
+    assert rule and "white-space: nowrap" in rule.group(1) and "flex: none" in rule.group(1)
