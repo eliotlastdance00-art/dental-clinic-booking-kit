@@ -66,7 +66,7 @@ main{min-width:0;width:100%;max-width:calc(var(--col) + 96px);padding:32px 48px 
 .field--m>input,.field--m>select{max-width:352px}.field--s>input{max-width:176px}.field--xs>input{max-width:112px}
 .hint+.field{margin-top:24px}@media(max-width:480px){.field--m>input,.field--m>select{max-width:none}}
 .fields{display:flex;flex-wrap:wrap;gap:0 16px;max-width:var(--col)}.fields>.field{flex:none}.fields>.field--s{width:176px}.fields>.field--xs{width:112px}
-input[type=text],input[type=tel],input[type=url],input[type=number],input[type=date],input[type=file],select,textarea{display:block;width:100%;height:44px;padding:8px 12px;
+input[type=text],input[type=password],input[type=tel],input[type=url],input[type=number],input[type=date],input[type=file],select,textarea{display:block;width:100%;height:44px;padding:8px 12px;
 border:1px solid var(--control);border-radius:var(--r);font:inherit;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}
 input[type=file]{height:auto;padding:9px 12px}textarea{height:auto;min-height:104px;resize:vertical}input[readonly]{background:var(--tint)}
 input[type=number]{-moz-appearance:textfield}input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
@@ -87,7 +87,8 @@ font:600 16px system-ui,sans-serif;cursor:pointer;text-decoration:none}.btn--sma
 .card{max-width:var(--col);padding:24px 0;border-top:1px solid var(--line)}.wide .card{max-width:none}h1+.card,.flash+.card{border-top:0;padding-top:0}.card>:last-child{margin-bottom:0}
 form>h2{padding-top:24px;border-top:1px solid var(--line);max-width:var(--col)}
 .flash,.notice,.undo-bar{max-width:var(--col);padding:12px var(--s);border-radius:var(--r);margin-bottom:24px}.flash{font-weight:600}.wide .flash,.wide .notice{max-width:none}
-.flash--ok,.undo-bar{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}.notice{background:#FFF6E0}
+.flash--ok,.undo-bar{background:var(--ok-soft);color:var(--ok)}.flash--error{background:var(--danger-soft);color:var(--danger)}.notice{background:#FFF6E0}.notice p{margin:0}
+.outside{max-width:480px;margin:0 auto}.outside form{margin-bottom:24px}.outside .field{width:100%;max-width:none}
 .undo-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
 .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0}
 .preview{max-width:160px;border-radius:var(--r);display:block;margin-bottom:16px}
@@ -148,7 +149,7 @@ form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:che
 # The side menu: group titles without nesting, so every page stays one click away.
 NAV_GROUPS = [("nav_group_work", ["dashboard", "bookings", "chat", "campaigns"]),
               ("nav_group_site", ["profile", "contacts", "hours", "services", "media"]),
-              ("nav_group_settings", ["appearance", "prices"])]
+              ("nav_group_settings", ["appearance", "prices", "password"])]
 SECTIONS = [s for _, items in NAV_GROUPS for s in items]
 MENU_ICON = ('<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16" '
              'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>')
@@ -290,9 +291,45 @@ def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[st
 <main{wide}><h1>{here}</h1>{msg}{body}</main></div></body></html>"""
 
 
-def message_page(t, text: str, lang: str = "en") -> str:
+def outside_page(t, title: str, body: str, lang: str = "en") -> str:
+    """A page for someone who is not logged in: no menu, one column."""
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{e(t("title"))}</title><style>{CSS}</style></head><body><main><div class="card"><p>{e(text)}</p></div></main></body></html>"""
+<meta name="robots" content="noindex"><title>{e(t("title"))}: {e(title)}</title><style>{CSS}</style></head><body><main class="outside"><h1>{e(title)}</h1>{body}</main></body></html>"""
+
+
+# ---------- login and password (bot/web/access.py) ----------
+# Password managers file the password under a user name; there is only one, so it is sent hidden.
+USERNAME = '<input type="text" name="username" value="admin" autocomplete="username" hidden>'
+
+
+def _password(t, name: str, label: str, errors: Errors, hint: str | None = None) -> str:
+    """A password field. It never comes back filled in after an error."""
+    kind = "current-password" if name in ("password", "current") else "new-password"
+    return field(t, name, t(label), "", errors, "password", hint, f' autocomplete="{kind}" required', "m")
+
+
+def login_form(t) -> str:
+    return (f'<form method="post" action="/admin/login">{USERNAME}{_password(t, "password", "password", {})}'
+            f'<button class="btn btn--primary" type="submit">{e(t("login_button"))}</button></form><p class="hint">{e(t("login_forgot"))}</p>')
+
+
+def _new_fields(t, errors: Errors) -> str:
+    return _password(t, "new", "pw_new", errors, t("pw_hint")) + _password(t, "repeat", "pw_repeat", errors)
+
+
+def new_password_form(t, action: str, token: str, errors: Errors) -> str:
+    return (f'<form method="post" action="{e(action)}"><input type="hidden" name="t" value="{e(token)}">{USERNAME}{_new_fields(t, errors)}'
+            f'<button class="btn btn--primary" type="submit">{e(t("pw_start_button"))}</button></form>')
+
+
+def password_page(t, csrf: str, errors: Errors, *, current: bool, exists: bool) -> str:
+    intro = t("pw_intro_change" if exists else "pw_intro_new")
+    now = _password(t, "current", "pw_current", errors) if current else ""
+    return f'<p>{e(intro)}</p>' + form("/admin/password", csrf, now + _new_fields(t, errors), t)
+
+
+def password_notice(t) -> str:
+    return f'<div class="notice"><p>{e(t("pw_notice"))} <a href="/admin/password">{e(t("pw_notice_link"))}</a></p></div>'
 
 
 # ---------- pages ----------

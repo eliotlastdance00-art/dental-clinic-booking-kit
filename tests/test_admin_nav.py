@@ -48,9 +48,9 @@ def test_groups_and_items_render_in_order():
     assert titles == ["nav_group_work", "nav_group_site", "nav_group_settings"]
     assert re.findall(r'<a href="([^"]+)"', menu) == ["/admin/", "/admin/bookings", "/admin/chat", "/admin/campaigns",
                                                       "/admin/profile", "/admin/contacts", "/admin/hours", "/admin/services",
-                                                      "/admin/media", "/admin/appearance", "/admin/prices"]
+                                                      "/admin/media", "/admin/appearance", "/admin/prices", "/admin/password"]
     assert sorted(views.SECTIONS) == sorted(["dashboard", "profile", "contacts", "hours", "services", "appearance", "prices",
-                                            "media", "chat", "campaigns", "bookings"])                          # every page is in the menu
+                                            "media", "chat", "campaigns", "bookings", "password"])                          # every page is in the menu
 
 
 def test_active_page_is_marked_in_both_menus_and_the_nav_has_a_name():

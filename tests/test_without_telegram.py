@@ -287,7 +287,7 @@ def test_with_telegram_blocked_the_website_opens_and_takes_a_booking(tmp_path):
         assert [r["name"] for r in db.all_appointments()] == ["Demo Patient"]
         assert db.db.execute("SELECT COUNT(*) FROM send_queue WHERE state = 'waiting'").fetchone()[0] == 1   # the doctor's alert
         db.db.close()
-        asyncio.run(until(lambda: "/admin/login?t=" in bot.log.read_text()))      # /admin in the bot cannot work now
+        asyncio.run(until(lambda: "/admin/new-password?t=" in bot.log.read_text()))      # /admin in the bot cannot work now
         bot.p.send_signal(signal.SIGTERM)
         assert bot.p.wait(10) == 0
     assert TOKEN not in bot.log.read_text() and "Traceback" not in bot.log.read_text()
@@ -299,4 +299,4 @@ def test_without_a_token_the_website_takes_bookings_and_the_setup_page_is_there(
         assert "booked" in bot.book().lower()
         log = bot.log.read_text()
         assert bot.get(re.search(r"/setup\?code=\S+", log).group())[0] == 200 and bot.get("/setup?code=guess")[0] == 403
-        assert "/admin/login?t=" in log and "/claim" not in log
+        assert bot.get(re.search(r"/admin/new-password\?t=\S+", log).group())[0] == 200 and "/claim" not in log
