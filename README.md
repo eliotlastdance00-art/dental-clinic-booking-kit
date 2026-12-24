@@ -136,7 +136,7 @@ python -m bot
 - `TELEGRAM_BOT_TOKEN`: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
 - `OWNER_CHAT_ID`: the doctor's Telegram chat id, from [@userinfobot](https://t.me/userinfobot)
 
-Bookings are stored in SQLite (`data/clinic.db`).
+Bookings are stored in SQLite (`data/clinic.db`), readable only by the server's user. The bot copies it every night: see [Copies of the database](#copies-of-the-database).
 
 ### 2. Preview the website
 ```bash
@@ -163,6 +163,7 @@ bot/channels/          channel adapters: telegram.py (python-telegram-bot 22); w
 bot/slots.py           availability and earliest free time (pure functions)
 presets/dental/        specialty presets: services, symptoms, FAQ, texts, theme
 bot/storage.py         SQLite: patients (channel:id), conversations, appointments, waiting list, closed days, ratings
+bot/backup.py          nightly copies of the database, and restoring one
 bot/stats.py, money.py statistics, CSV export, currency formatting
 site/                  static website (see Architecture above)
 scripts/build_site.sh  resolves the config, copies the site and pre-renders it into _site/ (needs Python 3 and Node 18+)
@@ -323,6 +324,7 @@ The report contains:
 - status and the list of problems;
 - version, plan, enabled features and instance id;
 - database check;
+- when the last good copy of the database was made and how many copies there are; a failed copy, or none for 48 hours, is a problem;
 - time since the reminder job last ran;
 - whether Telegram is connected (`connected`, `unreachable`, `refused` for a wrong token, `off` without a bot); more than 5 minutes without it is a problem;
 - overdue reminders;
@@ -343,6 +345,24 @@ Reminders, alerts and offers to other chats are stored in the database first and
 | Another error | It is tried 10 times over about 5 hours, then counts as failed |
 
 A message is deleted when it was sent, and its text and chat are erased when it is given up. If Telegram took a message but its answer got lost on the way, the patient can get that message twice.
+
+## Copies of the database
+
+The running bot copies the database, the doctor's settings and the plan every night after 03:00, clinic time. Each copy is checked before it counts, and the last 14 are kept. A damaged database never pushes out the good copies.
+
+```bash
+python -m bot backup                     # make a copy now
+python -m bot backup list
+python -m bot restore latest             # stop the bot first; or the name or path of a copy
+python -m bot restore latest --settings  # also replace the doctor's settings and the plan
+```
+
+- **Restoring** checks the copy first and changes nothing when the copy is damaged or the bot is running. What was there before stays next to the database in `before-restore-…`. Without `--settings`, the settings and the plan come back only when they are missing or damaged.
+- **What is lost:** bookings made after the copy. A reminder sent after the copy can be sent again. New booking numbers continue 10,000 higher, so a button in an old message never reaches another patient's booking.
+- **Not in a copy:** the bot token and its owner, the panel password, the doctor's photo and video, and the earlier versions of the settings (**Undo**). On a new server, connect the bot and set the password again.
+- **Keep copies elsewhere too.** By default they are in `data/backups`, on the same disk, so they do not help when the disk or the server is lost. Set `BACKUP_DIR` to a folder on another disk, one folder per installation, or download the files.
+- **Copies hold patient data** and are not encrypted; only the server's user can read them. Something deleted from the database stays in the nightly copies for up to 14 days, and in the copies made by hand or before an upgrade until you delete them.
+- **Upgrades:** the database keeps its own version number. Before a new version of the kit changes it, a copy is made. If that copy fails, the bot does not start and the database stays as it was.
 
 ## Oraza and Gurban Bayram dates
 
