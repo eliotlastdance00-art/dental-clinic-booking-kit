@@ -26,7 +26,7 @@ Patients find the doctor online, tap **Book**, and pick a free time in about 30 
   <img src="docs/screenshots/mobile.png" alt="Phone: the first screen with the live status and the Book button" width="30%">
 </p>
 
-[Screen recording on a phone](docs/screenshots/site.webm) (about 15 seconds, WebM): the tooth chart, the symptom helper and a scroll through the page.
+[Screen recording on a phone](docs/screenshots/site.webm) (about 11 seconds, WebM): the tooth chart, the symptom helper and a scroll through the page.
 
 - **Tooth chart in the hero:** the patient taps the tooth that bothers them, picks what is wrong and gets the right visit. Urgent cases (swelling, a broken bracket) show a call button first. It is a booking helper, not a diagnosis.
 - **About the doctor:** photo or monogram, an optional introduction video that loads only after a tap, bio, years in practice, education timeline
