@@ -140,6 +140,8 @@ python -m bot
 
 Bookings are stored in SQLite (`data/clinic.db`), readable only by the server's user. The bot copies it every night: see [Copies of the database](#copies-of-the-database).
 
+Or in a container, without Python and Node on the machine: see [Run in Docker](#run-in-docker).
+
 ### 2. Preview the website
 ```bash
 ./scripts/build_site.sh
@@ -169,6 +171,7 @@ bot/backup.py          nightly copies of the database, and restoring one
 bot/stats.py, money.py statistics, CSV export, currency formatting
 site/                  static website (see Architecture above)
 scripts/build_site.sh  resolves the config, copies the site and pre-renders it into _site/ (needs Python 3 and Node 18+)
+Dockerfile, compose.yaml   the whole kit in a container (see Run in Docker); scripts/docker_check.py tries it out
 tests/                 pytest suite; tests/js: node --test for the website
 ```
 
@@ -190,6 +193,34 @@ Nothing waits for Telegram. It connects in the background and is tried again unt
 |---|---|---|---|
 | No bot token | work | in the chat | none: the doctor sees bookings and questions in the admin panel |
 | Telegram cannot be reached | work | in the chat | wait and go out later (see [When a message cannot be sent](#when-a-message-cannot-be-sent)) |
+
+## Run in Docker
+
+Needs [Docker](https://docs.docker.com/engine/install/) 25 or newer with Compose 2.24 or newer, and nothing else. One server, one doctor.
+
+```bash
+git clone https://github.com/eliotlastdance00-art/dental-clinic-booking-kit.git
+cd dental-clinic-booking-kit
+cp .env.example .env                 # optional: add the bot token; a setup page can take it later
+docker compose up -d --wait          # builds the image the first time, then starts the kit
+docker compose exec app python -m bot password-link
+```
+
+The last command prints the link where the doctor sets the password of the admin panel. The website, its chat and the panel are at `http://127.0.0.1:8080`, reachable **only from this machine**. `KIT_PORT=9000` in `.env` changes the port. HTTPS for the outside comes with [#97](https://github.com/eliotlastdance00-art/dental-clinic-booking-kit/issues/97).
+
+| What | Command |
+|---|---|
+| State and problems | `docker compose exec app python -m bot health` |
+| Log | `docker compose logs -f app` |
+| Copy of the database now | `docker compose exec app python -m bot backup` |
+| Bring the last copy back | `docker compose stop`, then `docker compose run --rm app python -m bot restore latest`, then `docker compose up -d --wait` |
+| Stop, keep the data | `docker compose down` |
+
+- **The data** is in the volumes `dental-kit_data` and `dental-kit_backups`. The container can be deleted and created again, nothing is lost. `docker compose down -v` deletes the volumes **with all bookings and all copies**.
+- **Copies on another disk:** `BACKUP_DIR=/mnt/other-disk/dr-karayeva` in `.env`. The folder must belong to the kit's user: `sudo install -d -o 10001 -g 10001 -m 700 /mnt/other-disk/dr-karayeva`.
+- **Healthy** for Docker (`docker compose ps`) means that the program answers and its database opens. Telegram that cannot be reached or a late copy does not count here, because the website and the panel still work: these are in the health report.
+- The program does not run as root, can write only to its volumes, and the image has no token and no patient data.
+- `python scripts/docker_check.py` tries all this in a separate, temporary installation: booking, restart, copy and restore.
 
 ## Admin panel for the doctor
 

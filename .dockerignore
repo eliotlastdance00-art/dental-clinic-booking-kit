@@ -1,0 +1,11 @@
+# Only what the kit needs gets into the image: never .env, data/ or anything else that lies around.
+*
+!requirements.txt
+!bot
+!config
+!locales
+!presets
+!scripts/prerender.mjs
+!site
+**/__pycache__
+**/.DS_Store

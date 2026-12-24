@@ -35,3 +35,9 @@ jobs:
           js=$(cat $(find _site/js -name '*.js') | gzip -9 | wc -c)
           echo "HTML $html bytes gz, JS $js bytes gz"
           test "$html" -lt 40960 && test "$js" -lt 40960
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/docker_check.py
