@@ -19,9 +19,9 @@
         "tk": "Ýazylyşymy üýtgedip ýa-da ýatyryp bilerinmi?"
       },
       "a": {
-        "en": "Yes. Open “My appointments” in the Telegram bot and cancel in one tap, then pick a new time.",
-        "ru": "Да. Откройте «Мои записи» в Telegram-боте, отмените в одно касание и выберите новое время.",
-        "tk": "Hawa. Telegram botda «Meniň ýazylyşlarym» bölümini açyň, bir basyşda ýatyryň we täze wagt saýlaň."
+        "en": "Yes. Open “My appointments” in the chat where you booked, then choose another time or cancel.",
+        "ru": "Да. Откройте «Мои записи» в том чате, где вы записались, и выберите другое время или отмените запись.",
+        "tk": "Hawa. Ýazylan çatyňyzda «Meniň ýazylyşlarym» bölümini açyň, soň başga wagt saýlaň ýa-da ýatyryň."
       }
     },
     {

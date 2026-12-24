@@ -51,7 +51,7 @@ scripts/prerender.mjs  renders the default language at build time
 - **No double booking:** an atomic database check stops two patients from taking the same time
 
 **Fewer no-shows, more returning patients**
-- **Reminders** 24 h and 2 h before the visit. The 24 h reminder asks **"Will you come?"** with *I'll come / Cancel* buttons.
+- **Reminders** 24 h and 2 h before the visit. The 24 h reminder asks **"Will you come?"** with *I'll come / Cancel / Another time* buttons.
 - **Waiting list:** when a day is full, patients can ask to be notified. When someone cancels, everyone waiting for that day gets a message and the first to book gets the slot.
 - **Feedback after the visit** (1–5 stars). High ratings are invited to leave a Google review. Low ratings go privately to the doctor.
 - **Recall:** e.g. 6 months after a check-up or cleaning, the patient is invited to book again (skipped if they already came back)
@@ -72,13 +72,14 @@ scripts/prerender.mjs  renders the default language at build time
 - While the clinic is open the doctor gets each request at once, with a *Done* button. Requests from closed hours come together in one message at opening time. Urgent call-backs still go at once, day or night.
 - A long list (many requests at night, or `/requests`) comes in several messages under Telegram's 4096-character limit; a request is never cut in two, and each message has the buttons for its own requests.
 - **The doctor answers from Telegram.** Each question has an *Answer* button. The bot shows whom the doctor is answering, and only the next message goes to that patient, on the website chat or in Telegram, marked as written by the doctor. If the doctor writes nothing for 10 minutes, answer mode ends and a later message goes nowhere. The doctor is told whether the patient got it or will see it at their next visit. The patient's next messages go to the doctor until the doctor ends the conversation or 30 minutes pass without a message; booking buttons keep working. The patient never sees the doctor's Telegram account or phone.
+- **Moving a visit.** "My appointments" and the 24-hour reminder have a button for another time. The old time stays the patient's until they confirm the new one, and both change in one step, so nobody loses a booking when two people want the same time. Reminders follow the new time, the doctor gets one message with the old and the new time, and the freed time is offered to the waiting list. A booking can be moved 5 times; after that the bot asks to call the clinic.
 - Requests, and conversations nobody touched, are deleted after 30 days. These times can be changed in the config:
 
 ```json
 "requests": {"abandoned_after_minutes": 60, "keep_days": 30, "answer_minutes": 10, "chat_minutes": 30}
 ```
 
-**Patients:** "My appointments" to see and cancel visits, urgent help with a call-back request, and three languages picked automatically from Telegram settings.
+**Patients:** "My appointments" to see, move and cancel visits, urgent help with a call-back request, and three languages picked automatically from Telegram settings.
 
 **Prices** are kept in manat (TMT) and also shown in USD and EUR using rates from the config.
 
@@ -197,7 +198,7 @@ The doctor edits everything from a phone, without touching files. The panel is s
 - **Password:** the doctor sets it on the **Password** page after a login with the bot's link. Without Telegram the provider runs `python -m bot password-link` on the server (as the same user as the bot) and sends the printed link: it works once, for 24 hours, and also replaces a forgotten password. At least 15 characters ([NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/passwords) for a password without a second factor). A change logs out all other devices.
 - **Menu:** grouped pages, always one click away. **Work:** overview, bookings, website chat, ad links. **My website:** profile, contacts, hours, services and prices, photo and video. **Settings:** specialty and look, exchange rates. From 900 px the menu is a side bar; on a phone a sticky bar names the page and has a **Menu** button (works without JavaScript).
 - **Overview:** the first page. **Today:** today's bookings (time, service, the patient's first name) and the next free time. **Waiting for you:** unanswered patient questions with a link to answer them in the bot (`/requests`). **Last 30 days:** website chats, questions, bookings and visits (counted like `/stats`), and chats, bookings and visits per ad link. Plan, status and saved versions (with **Undo**) are small, at the bottom. Every number is read from the bot's database; nothing is estimated. With `python -m bot web` the page uses `DB_PATH` only if that database already exists, and otherwise says that bookings appear once the bot runs.
-- **Bookings:** today and the next 7 days (a date picker and ← / → move by a week). Each booking shows time, service, patient, phone, where the patient came from (Telegram, website chat, ad code) and its status. **Confirm**, **Cancel** (with an optional reason; the patient gets the same message as when the doctor cancels in Telegram, and anyone on the waiting list for that day is told), **Visited** / **No-show** (a no-show is not counted as a visit in `/stats`). Every change is listed under *Recent changes* and can be undone; undoing a cancellation books the time again only if it is still free and tells the patient. With `python -m bot web` the list is read only, because only the running bot can tell patients.
+- **Bookings:** today and the next 7 days (a date picker and ← / → move by a week). Each booking shows time, service, patient, phone, where the patient came from (Telegram, website chat, ad code) and its status. **Confirm**, **Cancel** (with an optional reason; the patient gets the same message as when the doctor cancels in Telegram, and anyone on the waiting list for that day is told), **Visited** / **No-show** (a no-show is not counted as a visit in `/stats`). Every change is listed under *Recent changes* and can be undone (visits moved by patients are listed too, but only the patient can move them back); undoing a cancellation books the time again only if it is still free and tells the patient. With `python -m bot web` the list is read only, because only the running bot can tell patients.
 - **Add a booking** (on the Bookings page): for a patient who called or came in. The doctor picks a service, a day, one of the free times, and types the name and phone. The time is taken at once in the bot and on the website. The doctor can book a time that patients can no longer ask for (later today, or further ahead than they may book), but not outside the opening hours. There is no chat with this patient, so the bot sends them nothing: no reminder, no question after the visit, no message when the booking is cancelled. The panel and `/drop` then ask the doctor to call. These bookings count in `/stats`, but not as bookings made by patients.
 - **Hours:** 24-hour times (typed as `09:00`, `9:00` or `0900`; no browser shows AM/PM). A day ticked *Closed* hides its times. Breaks are either the same every day (one pair of times, the simple case) or set per day, including none. **Days off** (vacation, conference) are dates or date ranges with a note only the doctor sees: nobody can book them, and the bot and the website show them as closed. In the config they are `breaks_by_day` (`{"mon": [["13:00", "14:00"]], "sat": []}`, overrides `breaks` for the days it names) and `days_off` (`[{"from": "2030-01-08", "to": "2030-01-10", "note": "..."}]`); configs with only `breaks` work as before.
 - **Lists (services, education):** each row shows its name on the left and the price or year on the right; open it to edit. **Add** opens one empty row, **Move up** / **Move down** change the order (the website follows it), **Remove** saves at once and offers **Undo** (the version history). Every button is part of the form, so it works without JavaScript and keeps what was typed in the other rows.
@@ -378,7 +379,6 @@ It uses the Umm al-Qura calendar, which matched every official Turkmen decree we
 
 ## Roadmap
 - Google Sheets sync of bookings
-- Patients reschedule in one step
 - Web admin dashboard
 - Deployment guide for a free cloud VM
 

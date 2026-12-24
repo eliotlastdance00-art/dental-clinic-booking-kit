@@ -90,11 +90,13 @@ class Desk:
         out = []
         for r in self.db.recent_changes(CHANGES_SHOWN):
             svc = services.get(r["service_id"])
+            moved = json.loads(r["before"]) if r["action"] == "move" else None
             out.append({"id": r["id"], "action": r["action"], "at": datetime.strptime(r["at"], FMT),
-                        "start": datetime.strptime(r["start"], FMT), "name": r["name"], "reason": r["reason"] or "",
+                        "was": datetime.strptime(moved["start"], FMT) if moved else None,
+                        "start": datetime.strptime(moved["moved_to"] if moved else r["start"], FMT), "name": r["name"], "reason": r["reason"] or "",
                         "service": text(svc["name"], lang, c["default_language"]) if svc else r["service_id"],
                         "undone": bool(r["undone_at"]),
-                        "can_undo": self.can_edit and not r["undone_at"] and self.db.is_last_change(r["id"], r["appt_id"])})
+                        "can_undo": self.can_edit and not moved and not r["undone_at"] and self.db.is_last_change(r["id"], r["appt_id"])})
         return out
 
     # ---------- changing ----------
@@ -128,7 +130,7 @@ class Desk:
         if not self.can_edit:
             raise ActionError("bk_read_only")
         entry = self.db.get_change(log_id)
-        if not entry or entry["undone_at"] or not self.db.is_last_change(log_id, entry["appt_id"]):
+        if not entry or entry["action"] == "move" or entry["undone_at"] or not self.db.is_last_change(log_id, entry["appt_id"]):
             raise ActionError("bk_undo_gone")
         if entry["action"] == "cancel":
             row, outs = self.engine.doctor_restore(entry["appt_id"])

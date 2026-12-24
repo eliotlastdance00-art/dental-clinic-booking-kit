@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE TABLE IF NOT EXISTS booking_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,  -- changes made in the admin panel, so each can be undone
     appt_id    INTEGER NOT NULL,
-    action     TEXT NOT NULL,              -- 'confirm' | 'cancel' | 'visited' | 'no_show'
+    action     TEXT NOT NULL,              -- 'add' | 'confirm' | 'cancel' | 'visited' | 'no_show'; 'move' is the patient's
     before     TEXT NOT NULL,              -- JSON: the fields as they were
     reason     TEXT,
     at         TEXT NOT NULL,
@@ -260,11 +260,12 @@ class Storage:
                         (user_key, json.dumps(state, sort_keys=True), now.strftime(FMT)))
 
     # ---- appointments ----
-    def busy(self, day: date) -> list[tuple[datetime, datetime]]:
+    def busy(self, day: date, besides: int | None = None) -> list[tuple[datetime, datetime]]:
+        """The taken times of a day. `besides`: without this booking, which is being moved."""
         lo = datetime(day.year, day.month, day.day).strftime(FMT)
         hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
         rows = self.db.execute("SELECT start, end FROM appointments WHERE status = 'booked' "
-                               "AND start < ? AND end > ?", (hi, lo)).fetchall()
+                               "AND start < ? AND end > ? AND id != ?", (hi, lo, besides or 0)).fetchall()
         return [(_dt(r["start"]), _dt(r["end"])) for r in rows]
 
     def book(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str,
@@ -302,6 +303,27 @@ class Storage:
         except Exception:
             cur.execute("ROLLBACK")
             raise
+
+    def move(self, appt_id: int, user_key: str, start: datetime, end: datetime, now: datetime,
+             reminder_hours: list[float] = ()) -> sqlite3.Row | None:
+        """Give a coming booking of this patient another time. Returns the booking as it was, or None when it is not
+        theirs or the time is taken: then nothing has changed. The old time is held until the new one is written."""
+        s, e = start.strftime(FMT), end.strftime(FMT)
+        with self.transaction():
+            row = self.db.execute("SELECT * FROM appointments WHERE id = ? AND user_key = ? AND status = 'booked' AND start > ?",
+                                  (appt_id, user_key, now.strftime(FMT))).fetchone()
+            if row is None or self.db.execute("SELECT 1 FROM appointments WHERE status = 'booked' AND start < ? AND end > ? AND id != ? "
+                                              "LIMIT 1", (e, s, appt_id)).fetchone():
+                return None
+            # reminders start again for the new time; those whose moment has passed already are not sent late
+            passed = ",".join(sorted(f"{h:g}" for h in reminder_hours if start - timedelta(hours=h) <= now))
+            self.db.execute("UPDATE appointments SET start = ?, end = ?, confirmed = 0, reminders = ? WHERE id = ?", (s, e, passed, appt_id))
+            self.db.execute("DELETE FROM send_queue WHERE state = 'waiting' AND appt_id = ?", (appt_id,))    # they name the old time
+            self.log_change(appt_id, "move", {"start": row["start"], "moved_to": s}, now)
+        return row
+
+    def times_moved(self, appt_id: int) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM booking_log WHERE appt_id = ? AND action = 'move'", (appt_id,)).fetchone()[0]
 
     def same_from_panel(self, service_id: str, start: datetime, name: str, phone: str) -> int | None:
         """The booking the doctor has just added with the same words: the button was pressed twice."""

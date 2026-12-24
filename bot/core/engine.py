@@ -23,7 +23,7 @@ from .. import usage
 from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
-from ..slots import bookable_days, breaks_for, earliest_slot, free_times, opening_window
+from ..slots import bookable_days, breaks_for, free_times, opening_window
 from ..storage import FMT, BookingLimit, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
 from .plans import GRACE_DAYS, NOTICE_DAYS, enabled, plan_state, web_chat_settings
@@ -36,6 +36,7 @@ LIMIT_DEFAULTS = {"max_open_per_patient": 3, "max_open_per_phone": 3, "max_per_a
 
 BOOKING_STEPS = ("day", "time", "name", "phone", "confirm")   # a session in one of these with a service = a booking under way
 MESSAGE_LIMIT = 4000   # Telegram takes up to 4096 characters; long lists of requests are sent in parts below this
+MOVES_MAX = 5           # per booking: each move is a message to the doctor, and website visitors are strangers
 REQUEST_DEFAULTS = {"abandoned_after_minutes": 60, "keep_days": 30, "answer_minutes": 10, "chat_minutes": 30}
 
 
@@ -151,6 +152,15 @@ class Engine:
 
     def free_list(self, service_id: str, day: date) -> list[datetime]:
         return free_times(self.c, day, service_id, self.db.busy, self.db.is_blocked, self.now())
+
+    def free_for(self, st: dict, day: date) -> list[datetime]:
+        """Free times in this conversation. A booking that is being moved does not stand in its own way, and the time it
+        has now is not offered."""
+        row = self.db.get(st["move"]) if "move" in st else None
+        if not row:
+            return self.free_list(st["service"], day)
+        free = free_times(self.c, day, st["service"], lambda d: self.db.busy(d, besides=row["id"]), self.db.is_blocked, self.now())
+        return [t for t in free if t != self.starts(row)]
 
     def limits(self) -> dict:
         b = self.c["booking"]
@@ -269,7 +279,7 @@ class Engine:
                   "abort": self.abort, "callme": self.callme_start, "askq": self.ask_question, "ansx": self.answer_cancel}
         with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
                     "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
-                    "cxl": self.cancel_appointment, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
+                    "cxl": self.cancel_appointment, "mv": self.move_start, "mvok": self.move_confirm, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
                     "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep,
                     "rq": self.request_done, "ans": self.answer_start, "endc": self.talk_close}
         if rest and head in with_arg:
@@ -351,6 +361,8 @@ class Engine:
         for r in rows:
             f = self.appt_fields(lang, r)
             lines.append(self.t(lang, "my_item", **f) + (" ✅" if r["confirmed"] else ""))
+            if r["service_id"] in self.services:
+                buttons.append([Button(self.t(lang, "move_appt", date=f["date"], time=f["time"]), f"mv:{r['id']}")])
             buttons.append([Button(self.t(lang, "cancel_appt", date=f["date"], time=f["time"]), f"cxl:{r['id']}")])
         buttons.append([Button(self.t(lang, "main_menu"), "menu")])
         ctx.say("\n".join(lines), buttons)
@@ -372,6 +384,77 @@ class Engine:
             return
         f = self.appt_fields(ctx.lang, row)
         ctx.say(self.t(ctx.lang, "attendance_thanks", date=f["date"], time=f["time"]), self.back_to_menu(ctx.lang))
+
+    # ================= moving a booking =================
+    # The same steps as a new booking, with the booking's id in the state ("move"). Its present time is kept until the
+    # patient says yes to the new one; that button carries the booking and the time, so it does exactly what it says.
+    def movable(self, appt_id: str, user_key: str):
+        """A coming booking of this patient, for a service that still exists."""
+        row = self.db.get(int(appt_id)) if appt_id.isdigit() else None
+        return row if (row and row["user_key"] == user_key and row["status"] == "booked" and self.starts(row) > self.now()
+                       and row["service_id"] in self.services) else None
+
+    def move_limit(self, ctx: _Ctx, row) -> bool:
+        if self.db.times_moved(row["id"]) < MOVES_MAX:
+            return False
+        ctx.state.clear()
+        ctx.say(self.t(ctx.lang, "move_limit", phone=html.escape(self.c.get("phone", ""))), self.back_to_menu(ctx.lang))
+        return True
+
+    def move_start(self, ctx: _Ctx, appt_id: str) -> None:
+        row = self.movable(appt_id, ctx.key)
+        if not row:
+            self.my_appointments(ctx)
+        elif not self.move_limit(ctx, row):
+            self.choose_service(ctx, row["service_id"], move=row["id"])
+
+    def move_ask(self, ctx: _Ctx) -> None:
+        """The last question: from when to when."""
+        row = self.movable(str(ctx.state["move"]), ctx.key)
+        if not row:
+            ctx.state.clear()
+            self.my_appointments(ctx)
+            return
+        start, ok = self.resolve_slot(ctx.state)
+        if not ok:
+            self.ask_time(ctx, start.date(), note=self.t(ctx.lang, "slot_taken"))
+            return
+        ctx.state["step"] = "confirm"
+        ctx.say(self.t(ctx.lang, "move_ask", **self.old_and_new(ctx.lang, row, start)),
+                [[Button(self.t(ctx.lang, "confirm"), f"mvok:{row['id']}:{start.strftime(FMT)}"), Button(self.t(ctx.lang, "move_keep"), "abort")]])
+
+    def move_confirm(self, ctx: _Ctx, arg: str) -> None:
+        appt_id, _, stamp = arg.partition(":")
+        row = self.movable(appt_id, ctx.key)
+        try:
+            start = datetime.strptime(stamp, FMT)
+        except ValueError:
+            row = None
+        if not row:
+            self.my_appointments(ctx)
+            return
+        done = self.t(ctx.lang, "moved", service=self.svc_name(row["service_id"], ctx.lang), date=self.tr.date(ctx.lang, start.date()),
+                      time=start.strftime("%H:%M"))
+        if self.starts(row) == start:                            # pressed twice
+            ctx.state.clear()
+            ctx.say(done, self.back_to_menu(ctx.lang))
+            return
+        if self.move_limit(ctx, row):
+            return
+        ctx.state.clear()
+        ctx.state.update(move=row["id"], service=row["service_id"], day=start.date().isoformat(), time=start.strftime("%H:%M"))
+        end = start + timedelta(minutes=self.services[row["service_id"]]["duration"])
+        if not (self.resolve_slot(ctx.state)[1] and self.db.move(row["id"], ctx.key, start, end, self.now(), self.c["booking"].get("reminder_hours", []))):
+            self.ask_time(ctx, start.date(), note=self.t(ctx.lang, "slot_taken"))
+            return
+        ctx.state.clear()
+        ctx.say(done, self.back_to_menu(ctx.lang))
+        self.to_owners(ctx, "owner_moved", [[Button(self.t(self.owner_lang, "owner_cancel_button"), f"ocx:{row['id']}")]],
+                       **self.old_and_new(self.owner_lang, row, start))
+        ctx.turn.pushes.extend(self.offer_freed_slot(row))
+
+    def old_and_new(self, lang: str, row, start: datetime) -> dict:
+        return dict(self.appt_fields(lang, row), new_date=self.tr.date(lang, start.date()), new_time=start.strftime("%H:%M"))
 
     # ================= waiting list =================
     def offer_freed_slot(self, row) -> list[Outbound]:
@@ -460,19 +543,22 @@ class Engine:
             return
         self.choose_service(ctx, sid)
 
-    def choose_service(self, ctx: _Ctx, sid: str) -> None:
-        """When step: one tap for the earliest free time, or pick another day."""
+    def choose_service(self, ctx: _Ctx, sid: str, move: int | None = None) -> None:
+        """When step: one tap for the earliest free time, or pick another day. `move`: for this booking, not a new one."""
         lang = ctx.lang
         ctx.state.clear()
-        ctx.state.update(step="when", service=sid)
+        ctx.state.update(step="when", service=sid, **({"move": move} if move else {}))
         rows = []
-        early = earliest_slot(self.c, sid, self.db.busy, self.db.is_blocked, self.now())
+        early = next((t for d in bookable_days(self.c, self.now().date()) for t in self.free_for(ctx.state, d)), None)
         if early:
             rows.append([Button(self.t(lang, "earliest_btn", date=self.tr.date(lang, early.date()), time=early.strftime("%H:%M")),
                                 f"early:{early.strftime(FMT)}")])
         rows.append([Button(self.t(lang, "other_day"), "other")])
-        rows.append([Button(self.t(lang, "back"), "book")])
-        body = self.t(lang, "when_title", service=self.svc_name(sid, lang)) if early else self.t(lang, "no_free_soon")
+        rows.append([Button(self.t(lang, "back"), "my" if move else "book")])
+        if move:
+            body = self.t(lang, "move_when" if early else "move_none", **self.appt_fields(lang, self.db.get(move)))
+        else:
+            body = self.t(lang, "when_title", service=self.svc_name(sid, lang)) if early else self.t(lang, "no_free_soon")
         ctx.say(body, rows)
 
     def pick_earliest(self, ctx: _Ctx, stamp: str) -> None:
@@ -485,7 +571,7 @@ class Engine:
             self.book_start(ctx)
             return
         ctx.state.update(day=start.date().isoformat(), time=start.strftime("%H:%M"))
-        self.ask_name(ctx)
+        self.got_time(ctx)
 
     def pick_other_day(self, ctx: _Ctx) -> None:
         if "service" not in ctx.state:
@@ -497,7 +583,7 @@ class Engine:
         lang = ctx.lang
         days = [d for d in bookable_days(self.c, self.now().date()) if not self.db.is_blocked(d)]
         rows = _rows([Button(self.tr.date(lang, d), f"day:{d.isoformat()}") for d in days], 3)
-        if waitlist and self.c["booking"].get("waitlist", True) and self.has("waitlist"):
+        if waitlist and self.c["booking"].get("waitlist", True) and self.has("waitlist") and "move" not in ctx.state:
             rows.insert(0, [Button(self.t(lang, "waitlist_btn"), "wl")])
         rows.append([Button(self.t(lang, "back"), "back")])
         ctx.state["step"] = "day"
@@ -517,7 +603,7 @@ class Engine:
 
     def ask_time(self, ctx: _Ctx, day: date, note: str | None = None) -> None:
         lang = ctx.lang
-        free = self.free_list(ctx.state["service"], day)
+        free = self.free_for(ctx.state, day)
         if not free:
             self.ask_day(ctx, note=self.t(lang, "no_slots"), waitlist=True)
             return
@@ -531,7 +617,13 @@ class Engine:
             self.book_start(ctx)
             return
         ctx.state["time"] = hm
-        self.ask_name(ctx)
+        self.got_time(ctx)
+
+    def got_time(self, ctx: _Ctx) -> None:
+        if "move" in ctx.state:
+            self.move_ask(ctx)
+        else:
+            self.ask_name(ctx)
 
     def ask_name(self, ctx: _Ctx) -> None:
         ctx.state["step"] = "name"
@@ -559,7 +651,7 @@ class Engine:
         day = date.fromisoformat(st["day"])
         h, m = map(int, st["time"].split(":"))
         start = datetime(day.year, day.month, day.day, h, m)
-        return start, start in self.free_list(st["service"], day)
+        return start, start in self.free_for(st, day)
 
     def show_summary(self, ctx: _Ctx) -> None:
         lang, st = ctx.lang, ctx.state
@@ -604,7 +696,11 @@ class Engine:
 
     def abort(self, ctx: _Ctx) -> None:
         was_typing = ctx.state.get("step") in ("name", "phone", "callme_phone", "q_phone")
+        moving = self.movable(str(ctx.state.get("move", "")), ctx.key)
         ctx.state.clear()
+        if moving:                      # "Booking cancelled" would be frightening, and wrong
+            ctx.say(self.t(ctx.lang, "move_kept", **self.appt_fields(ctx.lang, moving)), self.back_to_menu(ctx.lang))
+            return
         ctx.turn.close_keyboard = was_typing
         ctx.say(self.t(ctx.lang, "booking_cancelled"), self.back_to_menu(ctx.lang))
 
@@ -615,7 +711,7 @@ class Engine:
             st.pop("day", None); st.pop("time", None)
             self.ask_day(ctx)
         elif "service" in st:
-            self.choose_service(ctx, st["service"])
+            self.choose_service(ctx, st["service"], move=st.get("move"))
         else:
             self.book_start(ctx)
 
@@ -971,7 +1067,7 @@ class Engine:
         out: list[Outbound] = []
         before = now - timedelta(minutes=self.req_setting("abandoned_after_minutes"))
         for user_key, st in self.db.stale_sessions(before, BOOKING_STEPS):
-            if st.get("service") not in self.services or "_ch" not in st:
+            if st.get("service") not in self.services or "_ch" not in st or "move" in st:     # who only moves has a booking
                 continue
             lang, sid = st.get("_lang", self.c["default_language"]), st["service"]
             out.append(Outbound(st["_ch"], st["_chat"], Reply(self.t(lang, "unfinished_reminder", service=self.svc_name(sid, lang)),
@@ -1080,7 +1176,8 @@ class Engine:
             args = dict(doctor=f["doctor"], date=f["date"], time=f["time"], service=f["service"])
             if confirm_h and h == confirm_h and not row["confirmed"]:
                 reply = Reply(self.t(lang, "reminder_confirm", **args),
-                              [[Button(self.t(lang, "will_come"), f"att:{row['id']}"), Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]])
+                              [[Button(self.t(lang, "will_come"), f"att:{row['id']}"), Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]]
+                              + ([[Button(self.t(lang, "move_btn"), f"mv:{row['id']}")]] if row["service_id"] in self.services else []))
             else:
                 reply = Reply(self.t(lang, "reminder", **args))
             newer = max((x for x in hours if x < h), default=0)      # a waiting reminder ends when the next one is due

@@ -492,7 +492,8 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
     if changes:
         rows = []
         for ch in changes:
-            what = f'{_day(ch["start"].date(), weekdays)} {ch["start"]:%H:%M} · {ch["name"]} · {ch["service"]}'
+            was = f'{_day(ch["was"].date(), weekdays)} {ch["was"]:%H:%M} → ' if ch["was"] else ""
+            what = f'{was}{_day(ch["start"].date(), weekdays)} {ch["start"]:%H:%M} · {ch["name"]} · {ch["service"]}'
             reason = f'<br><span class="hint">{e(t("bk_reason"))}: {e(ch["reason"])}</span>' if ch["reason"] else ""
             state = (f'<span class="hint">{e(t("bk_undone"))}</span>' if ch["undone"] else
                      f'<form method="post" action="/admin/bookings/undo">{back}<input type="hidden" name="change" value="{ch["id"]}">'
