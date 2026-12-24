@@ -144,10 +144,12 @@ form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:che
 @media(min-width:900px){.bk{grid-template-columns:112px minmax(0,1fr) auto}.bk__head{flex-direction:column;align-items:flex-start}.bk:has(.bk__cancel[open]) .actions{grid-column:2/-1}}
 .bk--cancelled .bk__who,.bk--cancelled .bk__what{text-decoration:line-through;color:var(--muted)}
 .st{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;background:var(--tint)}
-.st--confirmed,.st--visited{background:#DDEFEC;color:#0A5F59}.st--cancelled,.st--no_show{background:#FBEAEA;color:#8A1C1C}.st--to_mark,.st--not_confirmed{background:#FFF1CC;color:#6B4A00}
+.st--confirmed,.st--visited{background:#DDEFEC;color:#0A5F59}.st--cancelled,.st--no_show{background:#FBEAEA;color:#8A1C1C}.st--no_chat,.st--site_only,.st--not_delivered,.st--reopened{background:#FBEAEA;color:#8A1C1C}.st--to_mark,.st--not_confirmed,.st--not_told{background:#FFF1CC;color:#6B4A00}
 .bk__cancel summary{list-style:none;display:inline-flex}.bk__cancel summary::-webkit-details-marker{display:none}
 .bk__cancel[open]{flex-basis:100%}.bk__cancel form{margin-top:16px}.bk__cancel .field{margin-bottom:12px}
 .bk__log li{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}.bk__log form{margin:0}
+.cl__head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:16px 0 8px}.cl__head h3,.cl__head form{margin:0}
+.cl a{display:inline-block;padding:3px 0}.cl .st{border-radius:var(--r)}.cl__what{margin:16px 0}
 """
 
 # The side menu: group titles without nesting, so every page stays one click away.
@@ -436,7 +438,47 @@ def dashboard(t, data: dict, *, plan: str, health: dict | None, versions: int, c
     return f'<div class="ov__grid">{sec_today}{sec_wait}</div>{sec_last}{foot}'
 
 
-def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: str, weekdays: list[str], has_db: bool,
+def _case_list(t, items: list[dict], link: str = "", silent: str = "") -> str:
+    """Patients booked on a closed day, each with what is known about them. `link`: the page where the booking can be
+    changed. `silent`: a state that goes without saying."""
+    out = []
+    for r in items:
+        name = f'<a href="{e(link)}#b{r["id"]}">{e(r["name"])}</a>' if link else e(r["name"])
+        phone = f' · <a href="tel:{e(r["phone"])}">{e(r["phone"])}</a>' if r["phone"] else ""
+        out.append(f'<li><div><b class="ov__time">{e(r["time"])}</b> <b>{name}</b>{phone}<br><span class="hint">{e(r["service"])}</span></div>'
+                   + (f'<span class="st st--{r["state"]}">{e(t("cl_" + r["state"]))}</span>' if r["state"] != silent else "") + "</li>")
+    return f'<ul class="bk__log">{"".join(out)}</ul>'
+
+
+def closed_days(t, days: list[dict], *, csrf: str, can_tell: bool, weekdays: list[str]) -> str:
+    """The top of the Bookings page: bookings on days that were closed, whichever way, until each patient has answered."""
+    out = []
+    for d in days:
+        iso = d["day"].isoformat()
+        tell = (f'<form method="post" action="/admin/bookings/tell"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                f'<input type="hidden" name="day" value="{iso}"><button class="btn btn--primary btn--small">'
+                f'{e(t("cl_tell").replace("{n}", str(d["untold"])))}</button></form>') if d["untold"] and can_tell else ""
+        out.append(f'<div class="cl__head"><h3>{e(_day(d["day"], weekdays))}</h3>{tell}</div>'
+                   + _case_list(t, d["items"], f"/admin/bookings?from={iso}"))
+    return f'<section class="card cl"><h2>{e(t("cl_title"))}</h2><p class="hint">{e(t("cl_hint"))}</p>{"".join(out)}</section>'
+
+
+def hours_closing(t, days: list[dict], fields: list[tuple[str, str]], *, can_tell: bool, weekdays: list[str], csrf: str) -> str:
+    """Before the Hours page closes days that have bookings: who is booked, and what to do. `fields`: the form as it was
+    typed, sent again with the answer."""
+    chat = any(d["untold"] for d in days)
+    answers = ([("tell", "primary", "cl_close_tell")] if chat and can_tell else []) + [
+        ("only", "secondary" if chat and can_tell else "primary", "cl_close_only" if chat else "cl_close"), ("back", "secondary", "cl_back")]
+    kept = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in [("csrf", csrf)] + fields)
+    lists = "".join(f'<div class="cl__head"><h3>{e(_day(d["day"], weekdays))}</h3></div>' + _case_list(t, d["items"], silent="not_told") for d in days)
+    return (f'<section class="card cl"><p class="field">{e(t("cl_ask"))}</p>{lists}'
+            f'<p class="hint cl__what">{e(t(("cl_ask_tell" if can_tell else "cl_no_bot") if chat else "cl_ask_call"))}</p>'
+            f'<form method="post" action="/admin/hours">{kept}<div class="actions">'
+            + "".join(f'<button class="btn btn--{style}" name="closing" value="{value}">{e(t(key))}</button>' for value, style, key in answers)
+            + "</div></form></section>")
+
+
+def bookings(t, days: list[dict], changes: list[dict], closed: list[dict] = (), *, first, today, csrf: str, weekdays: list[str], has_db: bool,
              can_edit: bool, reason_max: int) -> str:
     """The Bookings page: days from `first` (today and the next 7 by default), the doctor's actions, recent changes."""
     prev_, next_ = first - timedelta(days=7), first + timedelta(days=7)
@@ -452,6 +494,8 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
     out = [f'<p class="bk__add"><a class="btn btn--primary" href="{link}">{e(t("add_title"))}</a></p>' if can_edit else "", nav]
     if not can_edit:
         out.append(f'<p class="notice" role="note">{e(t("bk_read_only"))}</p>')
+    if closed:
+        out.insert(0, closed_days(t, closed, csrf=csrf, can_tell=can_edit, weekdays=weekdays))
     back = f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="from" value="{first.isoformat()}">'
     for d in days:
         day = d["day"]

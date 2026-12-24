@@ -18,12 +18,12 @@ from typing import Callable
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .. import stats as stats_mod
+from .. import closing, stats as stats_mod
 from .. import usage
 from ..config import DAYS, text
 from ..i18n import Translator
 from ..money import fmt, price_text
-from ..slots import bookable_days, breaks_for, free_times, opening_window
+from ..slots import bookable_days, breaks_for, free_times, is_closed, opening_window
 from ..storage import FMT, BookingLimit, Storage
 from .messages import Button, Incoming, Outbound, Reply, Turn
 from .plans import GRACE_DAYS, NOTICE_DAYS, enabled, plan_state, web_chat_settings
@@ -280,7 +280,7 @@ class Engine:
         with_arg = {"lang": self.set_language, "book_svc": lambda c, x: self.book_start(c, x), "sym": self.symptom_pick,
                     "svc": self.pick_service, "early": self.pick_earliest, "day": self.pick_day, "time": self.pick_time,
                     "cxl": self.cancel_appointment, "mv": self.move_start, "mvok": self.move_confirm, "att": self.confirm_attendance, "fb": self.feedback, "wlb": self.waitlist_book,
-                    "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep,
+                    "blk": self.close_day, "ocx": self.owner_cancel_ask, "ocxy": self.owner_cancel, "okeep": self.owner_keep,
                     "rq": self.request_done, "ans": self.answer_start, "endc": self.talk_close}
         if rest and head in with_arg:
             with_arg[head](ctx, rest)
@@ -360,7 +360,7 @@ class Engine:
         lines, buttons = [self.t(lang, "my_header")], []
         for r in rows:
             f = self.appt_fields(lang, r)
-            lines.append(self.t(lang, "my_item", **f) + (" ✅" if r["confirmed"] else ""))
+            lines.append(self.t(lang, "my_item", **f) + (" ✅" if r["confirmed"] else "\n" + self.t(lang, "my_closed") if self.called_off(r) else ""))
             if r["service_id"] in self.services:
                 buttons.append([Button(self.t(lang, "move_appt", date=f["date"], time=f["time"]), f"mv:{r['id']}")])
             buttons.append([Button(self.t(lang, "cancel_appt", date=f["date"], time=f["time"]), f"cxl:{r['id']}")])
@@ -378,6 +378,10 @@ class Engine:
         ctx.turn.pushes.extend(self.offer_freed_slot(row))
 
     def confirm_attendance(self, ctx: _Ctx, appt_id: str) -> None:
+        old = self.db.get(int(appt_id)) if appt_id.isdigit() else None
+        if old and old["user_key"] == ctx.key and old["status"] == "booked" and self.called_off(old):
+            self.say_day_closed(ctx, old)       # the button is from before the day was closed
+            return
         row = self.db.confirm_attendance(int(appt_id), ctx.key, self.now()) if appt_id.isdigit() else None
         if not row:
             self.my_appointments(ctx)
@@ -395,7 +399,7 @@ class Engine:
                        and row["service_id"] in self.services) else None
 
     def move_limit(self, ctx: _Ctx, row) -> bool:
-        if self.db.times_moved(row["id"]) < MOVES_MAX:
+        if self.db.times_moved(row["id"]) < MOVES_MAX or self.called_off(row):
             return False
         ctx.state.clear()
         ctx.say(self.t(ctx.lang, "move_limit", phone=html.escape(self.c.get("phone", ""))), self.back_to_menu(ctx.lang))
@@ -420,8 +424,9 @@ class Engine:
             self.ask_time(ctx, start.date(), note=self.t(ctx.lang, "slot_taken"))
             return
         ctx.state["step"] = "confirm"
+        other = Button(self.t(ctx.lang, "other_day"), "other") if self.called_off(row) else Button(self.t(ctx.lang, "move_keep"), "abort")
         ctx.say(self.t(ctx.lang, "move_ask", **self.old_and_new(ctx.lang, row, start)),
-                [[Button(self.t(ctx.lang, "confirm"), f"mvok:{row['id']}:{start.strftime(FMT)}"), Button(self.t(ctx.lang, "move_keep"), "abort")]])
+                [[Button(self.t(ctx.lang, "confirm"), f"mvok:{row['id']}:{start.strftime(FMT)}"), other]])
 
     def move_confirm(self, ctx: _Ctx, arg: str) -> None:
         appt_id, _, stamp = arg.partition(":")
@@ -455,6 +460,34 @@ class Engine:
 
     def old_and_new(self, lang: str, row, start: datetime) -> dict:
         return dict(self.appt_fields(lang, row), new_date=self.tr.date(lang, start.date()), new_time=start.strftime("%H:%M"))
+
+    # ================= closed days that have bookings (bot/closing.py) =================
+    def called_off(self, row) -> bool:
+        """The patient was told that the doctor is not working on the day of this booking, and has not answered yet."""
+        return (not row["confirmed"] and is_closed(self.c, self.starts(row).date(), self.db.is_blocked)
+                and row["id"] in self.db.told())
+
+    def day_closed(self, row, lang: str) -> Reply:
+        """To the patient: this visit cannot take place, please choose another time."""
+        f = self.appt_fields(lang, row)
+        buttons = [[Button(self.t(lang, "move_btn"), f"mv:{row['id']}")]] if row["service_id"] in self.services else []
+        return Reply(self.t(lang, "day_closed", date=f["date"], time=f["time"], service=f["service"], clinic=html.escape(self.c.get("phone", ""))),
+                     buttons + [[Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]])
+
+    def say_day_closed(self, ctx: _Ctx, row) -> None:
+        reply = self.day_closed(row, ctx.lang)
+        ctx.say(reply.text, reply.buttons)
+
+    def tell_closed(self, days: set[date]) -> list[Outbound]:
+        """Tell the patients booked on these closed days who were not told yet. The booking stays until they answer."""
+        now, out = self.now(), []
+        with self.db.transaction():
+            for case in closing.cases(self.c, self.db, now):
+                if case.day in days and case.state == closing.NOT_TOLD:
+                    row = case.row
+                    self.db.tell(row, now, self.c["booking"].get("reminder_hours", []))
+                    out.append(Outbound(row["channel"], row["chat_key"], self.day_closed(row, row["lang"]), until=self.starts(row), appt=row["id"]))
+        return out
 
     # ================= waiting list =================
     def offer_freed_slot(self, row) -> list[Outbound]:
@@ -556,7 +589,9 @@ class Engine:
         rows.append([Button(self.t(lang, "other_day"), "other")])
         rows.append([Button(self.t(lang, "back"), "my" if move else "book")])
         if move:
-            body = self.t(lang, "move_when" if early else "move_none", **self.appt_fields(lang, self.db.get(move)))
+            row = self.db.get(move)
+            key = ("closed_" if self.called_off(row) else "move_") + ("when" if early else "none")
+            body = self.t(lang, key, clinic=html.escape(self.c.get("phone", "")), **self.appt_fields(lang, row))
         else:
             body = self.t(lang, "when_title", service=self.svc_name(sid, lang)) if early else self.t(lang, "no_free_soon")
         ctx.say(body, rows)
@@ -698,6 +733,9 @@ class Engine:
         was_typing = ctx.state.get("step") in ("name", "phone", "callme_phone", "q_phone")
         moving = self.movable(str(ctx.state.get("move", "")), ctx.key)
         ctx.state.clear()
+        if moving and self.called_off(moving):
+            self.say_day_closed(ctx, moving)
+            return
         if moving:                      # "Booking cancelled" would be frightening, and wrong
             ctx.say(self.t(ctx.lang, "move_kept", **self.appt_fields(ctx.lang, moving)), self.back_to_menu(ctx.lang))
             return
@@ -854,10 +892,65 @@ class Engine:
             return
         d = self.tr.date(lang, day)
         if unblock:
-            ctx.say(self.t(lang, "unblock_done" if self.db.remove_block(day) else "unblock_missing", date=d))
+            self.say_bookings(ctx, self.t(lang, "unblock_done" if self.db.remove_block(day) else "unblock_missing", date=d), day)
             return
-        ok = self.db.add_block(day, self.now())
-        ctx.say(self.t(lang, "block_done" if ok else "block_exists", date=d, count=self.db.count_on(day)))
+        closed = self.db.is_blocked(day)
+        found = [x for x in closing.cases(self.c, self.db, self.now(), closing={day}) if x.day == day]
+        if closed or not found:
+            self.db.add_block(day, self.now())
+            self.say_bookings(ctx, self.t(lang, "block_exists" if closed else "block_done", date=d, count=0), day)
+            return
+        tell = any(x.state == closing.NOT_TOLD for x in found)
+        buttons = [("block_tell", "tell")] * tell + [("block_only", "only"), ("block_no", "no")]
+        self.say_cases(ctx, self.t(lang, "block_ask", date=d, count=len(found)), found, silent=closing.NOT_TOLD,
+                       tail=self.t(lang, "block_question" if tell else "block_question_call"),
+                       buttons=[[Button(self.t(lang, key), f"blk:{day.isoformat()}:{what}")] for key, what in buttons])
+
+    def close_day(self, ctx: _Ctx, arg: str) -> None:
+        """The answer to "Close the day?": close it and tell the patients, only close it, or leave it open."""
+        lang = self.owner_lang
+        if not self.is_owner(ctx.inc):
+            self.menu(ctx)
+            return
+        iso, _, what = arg.partition(":")
+        try:
+            day = date.fromisoformat(iso)
+        except ValueError:
+            what = ""
+        if what not in ("tell", "only", "no"):
+            ctx.say(self.t(lang, "block_usage"))
+            return
+        d = self.tr.date(lang, day)
+        if what == "no":
+            ctx.say(self.t(lang, "block_exists" if self.db.is_blocked(day) else "block_left", date=d))
+            return
+        self.db.add_block(day, self.now())
+        told = self.tell_closed({day}) if what == "tell" else []
+        ctx.turn.pushes.extend(told)
+        count = sum(x.day == day for x in closing.cases(self.c, self.db, self.now()))
+        self.say_bookings(ctx, self.t(lang, "block_done", date=d, count=count), day,
+                          tail=self.t(lang, "block_told", n=len(told), day=day.isoformat()) if told else "")
+
+    def say_bookings(self, ctx: _Ctx, head: str, day: date, tail: str = "") -> None:
+        """What happened to the day, and its bookings that still need the doctor."""
+        found = [x for x in closing.cases(self.c, self.db, self.now()) if x.day == day]
+        tell = any(x.state == closing.NOT_TOLD for x in found)
+        self.say_cases(ctx, head, found, tail=tail,
+                       buttons=[[Button(self.t(self.owner_lang, "block_tell_now"), f"blk:{day.isoformat()}:tell")]] if tell else [])
+
+    def say_cases(self, ctx: _Ctx, head: str, found: list[closing.Case], *, tail: str, buttons: list[list[Button]], silent: str = "") -> None:
+        """One line per booking, in as many messages as Telegram needs. `silent`: a state that goes without saying."""
+        lang, parts = self.owner_lang, [head]
+        lines = [self.t(lang, "block_item", **self.appt_fields(lang, x.row)) + ("" if x.state == silent else f' ({self.t(lang, "case_" + x.state)})')
+                 for x in found]
+        for line in lines + (["\n" + tail] if tail else []):
+            if len(parts[-1]) + 1 + len(line) > MESSAGE_LIMIT:
+                parts.append(line.strip())
+            else:
+                parts[-1] += "\n" + line
+        for part in parts[:-1]:
+            ctx.say(part)
+        ctx.say(parts[-1], buttons)
 
     def blocks_cmd(self, ctx: _Ctx) -> None:
         lang = self.owner_lang
@@ -1170,11 +1263,17 @@ class Engine:
         self.last_tick_at = datetime.now(self.tz)
         confirm_h = self.c["booking"].get("confirm_reminder_hours")
         hours = self.c["booking"].get("reminder_hours", [])
+        for appt_id in self.db.told():
+            row = self.db.get(appt_id)
+            if self.starts(row) <= now and self.called_off(row):
+                self.db.end_unanswered(appt_id)
         for row, h in self.db.due_reminders(now, hours):
             lang = row["lang"]
             f = self.appt_fields(lang, row)
             args = dict(doctor=f["doctor"], date=f["date"], time=f["time"], service=f["service"])
-            if confirm_h and h == confirm_h and not row["confirmed"]:
+            if self.called_off(row):
+                reply = self.day_closed(row, lang)
+            elif confirm_h and h == confirm_h and not row["confirmed"]:
                 reply = Reply(self.t(lang, "reminder_confirm", **args),
                               [[Button(self.t(lang, "will_come"), f"att:{row['id']}"), Button(self.t(lang, "cancel"), f"cxl:{row['id']}")]]
                               + ([[Button(self.t(lang, "move_btn"), f"mv:{row['id']}")]] if row["service_id"] in self.services else []))

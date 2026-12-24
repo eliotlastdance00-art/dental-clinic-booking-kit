@@ -39,6 +39,11 @@ def opening_window(clinic: dict, day: date) -> tuple[datetime, datetime] | None:
     return _at(day, hours[0]), _at(day, hours[1])
 
 
+def is_closed(clinic: dict, day: date, blocked: Blocked) -> bool:
+    """Nobody is seen on this day: a weekly day off, a holiday, the doctor's day off, or closed with /block."""
+    return blocked(day) or opening_window(clinic, day) is None
+
+
 def _overlaps(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
 

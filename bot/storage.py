@@ -15,6 +15,7 @@ from pathlib import Path
 FMT = "%Y-%m-%dT%H:%M"
 DOCTOR = "doctor"
 PANEL = "panel"         # channel of a booking the doctor added for a patient who called; it has no chat (chat_key "")
+JUST_TOLD = timedelta(hours=3)      # after a message that the day is closed, a reminder this soon would only repeat it
 VERSION = 1      # of the tables below, kept in the database. Raise it with every change of SCHEMA or _migrate
 
 
@@ -118,7 +119,7 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE TABLE IF NOT EXISTS booking_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,  -- changes made in the admin panel, so each can be undone
     appt_id    INTEGER NOT NULL,
-    action     TEXT NOT NULL,              -- 'add' | 'confirm' | 'cancel' | 'visited' | 'no_show'; 'move' is the patient's
+    action     TEXT NOT NULL,              -- 'add' | 'confirm' | 'cancel' | 'visited' | 'no_show'; the patient's 'move'; 'told': see tell()
     before     TEXT NOT NULL,              -- JSON: the fields as they were
     reason     TEXT,
     at         TEXT NOT NULL,
@@ -159,6 +160,11 @@ CREATE INDEX IF NOT EXISTS idx_send_queue ON send_queue (state, channel, chat_ke
 
 def _dt(s: str) -> datetime:
     return datetime.strptime(s, FMT)
+
+
+def _due_by(moment: datetime, start: datetime, hours: list[float]) -> str:
+    """The reminders (as in appointments.reminders) of a visit at `start` whose time has come by `moment`."""
+    return ",".join(sorted(f"{h:g}" for h in hours if start - timedelta(hours=h) <= moment))
 
 
 def _make_private(path: Path) -> None:
@@ -316,11 +322,40 @@ class Storage:
                                               "LIMIT 1", (e, s, appt_id)).fetchone():
                 return None
             # reminders start again for the new time; those whose moment has passed already are not sent late
-            passed = ",".join(sorted(f"{h:g}" for h in reminder_hours if start - timedelta(hours=h) <= now))
+            passed = _due_by(now, start, reminder_hours)
             self.db.execute("UPDATE appointments SET start = ?, end = ?, confirmed = 0, reminders = ? WHERE id = ?", (s, e, passed, appt_id))
             self.db.execute("DELETE FROM send_queue WHERE state = 'waiting' AND appt_id = ?", (appt_id,))    # they name the old time
             self.log_change(appt_id, "move", {"start": row["start"], "moved_to": s}, now)
         return row
+
+    # ---- closed days that have bookings (bot/closing.py) ----
+    def coming(self, now: datetime) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM appointments WHERE status = 'booked' AND start > ? ORDER BY start",
+                               (now.strftime(FMT),)).fetchall()
+
+    def tell(self, row: sqlite3.Row, now: datetime, reminder_hours: list[float] = ()) -> None:
+        """Note that this patient is told that the day of the booking is closed. The booking stays until they answer, but
+        an earlier "I'll come" no longer counts, and reminders that are waiting or due soon are not sent."""
+        with self.transaction():
+            self.db.execute("UPDATE appointments SET confirmed = 0, reminders = ? WHERE id = ?",
+                            (_due_by(now + JUST_TOLD, _dt(row["start"]), reminder_hours), row["id"]))
+            self.db.execute("DELETE FROM send_queue WHERE state = 'waiting' AND appt_id = ?", (row["id"],))
+            self.log_change(row["id"], "told", {"start": row["start"]}, now)
+
+    def told(self) -> dict[int, bool]:
+        """Bookings whose patient was told that the day is closed: id -> did the message arrive (as far as we know).
+        Only for the time they have now: after a move it starts anew."""
+        rows = self.db.execute("SELECT a.id, l.undone_at FROM booking_log l JOIN appointments a ON a.id = l.appt_id WHERE l.action = 'told' "
+                               "AND a.status = 'booked' AND json_extract(l.before, '$.start') = a.start ORDER BY l.id")
+        return {r["id"]: r["undone_at"] is None for r in rows}
+
+    def tell_failed(self, appt_id: int, now: datetime) -> None:
+        self.db.execute("UPDATE booking_log SET undone_at = ? WHERE appt_id = ? AND action = 'told' AND undone_at IS NULL",
+                        (now.strftime(FMT), appt_id))
+
+    def end_unanswered(self, appt_id: int) -> None:
+        """The time of a visit that could not take place has come, and the patient never answered."""
+        self.db.execute("UPDATE appointments SET status = 'cancelled' WHERE id = ? AND attended IS NULL", (appt_id,))
 
     def times_moved(self, appt_id: int) -> int:
         return self.db.execute("SELECT COUNT(*) FROM booking_log WHERE appt_id = ? AND action = 'move'", (appt_id,)).fetchone()[0]
@@ -404,7 +439,7 @@ class Storage:
 
     def recent_changes(self, limit: int = 10) -> list[sqlite3.Row]:
         return self.db.execute("SELECT l.*, a.start, a.name, a.service_id FROM booking_log l JOIN appointments a ON a.id = l.appt_id "
-                               "ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
+                               "WHERE l.action != 'told' ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
 
     def get_change(self, log_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM booking_log WHERE id = ?", (log_id,)).fetchone()
@@ -537,12 +572,6 @@ class Storage:
 
     def blocks_from(self, day: date) -> list[sqlite3.Row]:
         return self.db.execute("SELECT DISTINCT day FROM blocks WHERE day >= ? ORDER BY day", (day.isoformat(),)).fetchall()
-
-    def count_on(self, day: date) -> int:
-        lo = datetime(day.year, day.month, day.day).strftime(FMT)
-        hi = (datetime(day.year, day.month, day.day) + timedelta(days=1)).strftime(FMT)
-        return self.db.execute("SELECT COUNT(*) FROM appointments WHERE status = 'booked' AND start >= ? AND start < ?",
-                               (lo, hi)).fetchone()[0]
 
     # ---- waitlist ----
     def add_waitlist(self, *, user_key: str, channel: str, chat_key: str, lang: str, service_id: str, day: date, now: datetime) -> bool:

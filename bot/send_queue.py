@@ -111,6 +111,9 @@ class SendQueue:
         self.give_up(item.id, "refused")
 
     def give_up(self, item_id: int, state: str) -> None:
+        appt = self.db.execute("SELECT appt_id FROM send_queue WHERE id = ?", (item_id,)).fetchone()["appt_id"]
+        if appt is not None:
+            self.storage.tell_failed(appt, self.now())       # if it said that the day is closed, the doctor has to call
         self.db.execute("UPDATE send_queue SET state = ?, ended_at = ?, chat_key = '', payload = '', appt_id = NULL WHERE id = ?",
                         (state, self._at(), item_id))
 
