@@ -246,6 +246,7 @@ def test_old_databases_get_the_phone_form(tmp_path):
     db.book(user_key="telegram:5", channel="telegram", chat_key="5", lang="en", service_id="consult", start=start,
             end=start + timedelta(minutes=30), name="Ann", phone="+993 61 234567", now=datetime(2030, 1, 7, 8, 0))
     db.db.execute("UPDATE appointments SET phone_key = NULL")
+    db.db.execute("PRAGMA user_version = 0")          # old versions did not number their databases
     assert Storage(path).all_appointments()[0]["phone_key"] == "99361234567"
 
 

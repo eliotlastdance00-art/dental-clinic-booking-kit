@@ -27,6 +27,10 @@ class ConfigError(ValueError):
     """Raised when clinic.json is missing something or is inconsistent."""
 
 
+def db_path() -> Path:
+    return Path(os.getenv("DB_PATH") or ROOT / "data" / "clinic.db")
+
+
 def default_config_path() -> Path:
     """CLINIC_CONFIG if set, otherwise the doctor's saved settings (data/doctor.json), otherwise the template."""
     if os.getenv("CLINIC_CONFIG"):

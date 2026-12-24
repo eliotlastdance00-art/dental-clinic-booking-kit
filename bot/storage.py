@@ -7,12 +7,18 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 FMT = "%Y-%m-%dT%H:%M"
 DOCTOR = "doctor"
+VERSION = 1      # of the tables below, kept in the database. Raise it with every change of SCHEMA or _migrate
+
+
+class NewerDatabase(Exception):
+    """The database was made by a newer version of the kit."""
 
 
 class BookingLimit(Exception):
@@ -154,14 +160,39 @@ def _dt(s: str) -> datetime:
     return datetime.strptime(s, FMT)
 
 
+def _make_private(path: Path) -> None:
+    """It holds patients' names and phones: only the server's user may read it. SQLite's journal gets the same rights."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.touch(mode=0o600)
+    with suppress(OSError):          # it belongs to another user, who gave us access
+        path.chmod(0o600)
+
+
 class Storage:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, before_upgrade: Callable[[], object] | None = None):
+        """`before_upgrade` runs before the tables of an existing database are changed; when it fails, nothing is changed."""
         if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            _make_private(Path(path))
         self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        try:
+            self._upgrade(before_upgrade)
+        except BaseException:
+            self.db.close()
+            raise
+
+    def _upgrade(self, before: Callable[[], object] | None) -> None:
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]       # 0: new, or made before versions were kept
+        if version > VERSION:
+            raise NewerDatabase(f"version {version}, this kit knows {VERSION}")
+        if version == VERSION:
+            return
+        if before and self.db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+            before()
         self.db.executescript(SCHEMA)
         self._migrate()
+        self.db.execute(f"PRAGMA user_version = {VERSION}")      # last: an interrupted upgrade starts again
 
     @contextmanager
     def transaction(self):
@@ -179,7 +210,7 @@ class Storage:
         self.db.execute("COMMIT")
 
     def _migrate(self) -> None:
-        """Add columns introduced after the first release (safe to run on every start)."""
+        """Bring the tables of any earlier version up to date (safe to run again)."""
         have = {r["name"] for r in self.db.execute("PRAGMA table_info(appointments)")}
         for col, ddl in [("confirmed", "INTEGER NOT NULL DEFAULT 0"), ("feedback_sent", "INTEGER NOT NULL DEFAULT 0"),
                          ("rating", "INTEGER"), ("recall_sent", "INTEGER NOT NULL DEFAULT 0"),

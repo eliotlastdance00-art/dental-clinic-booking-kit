@@ -147,6 +147,7 @@ def test_database_from_the_multi_doctor_version_still_works(tmp_path):
     con.execute("INSERT INTO appointments (user_id, chat_id, lang, service_id, doctor_id, start, end, name, phone, created_at) "
                 "VALUES (1, 1, 'en', 'consult', 'leyla', '2030-01-07T10:00', '2030-01-07T10:30', 'Old', '+1', '2030-01-01T08:00')")
     con.execute("INSERT INTO blocks (day, doctor_id, created_at) VALUES ('2030-01-09', 'murat', '2030-01-01T08:00')")
+    con.execute("PRAGMA user_version = 0")          # that version did not number its databases
     con.commit(); con.close()
     db = Storage(path)
     assert db.busy(date(2030, 1, 7)) == [(datetime(2030, 1, 7, 10, 0), datetime(2030, 1, 7, 10, 30))]

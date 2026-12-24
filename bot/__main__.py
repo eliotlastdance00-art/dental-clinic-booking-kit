@@ -2,13 +2,15 @@
 Admin panel only:           python -m bot web        (no Telegram; prints a one-time login link)
 The plan (provider only):   python -m bot plan show  (set, extend, history: see bot/plan_cli.py)
 Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)
-The doctor's password:      python -m bot password-link   (a one-time link to set it, for a doctor without Telegram)"""
+The doctor's password:      python -m bot password-link   (a one-time link to set it, for a doctor without Telegram)
+Copies of the database:     python -m bot backup     (list, and python -m bot restore latest: see bot/backup_cli.py)"""
 import asyncio
 import contextlib
 import json
 import logging
 import os
 import signal
+import sqlite3
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -18,18 +20,36 @@ from dotenv import load_dotenv
 
 from . import jobs
 from .admin.password import LINK_FILE, PASSWORD_FILE
+from .backup import BackupError, Backups
 from .channels import Dispatcher
 from .channels.telegram import TelegramChannel
 from .channels.telegram_link import TelegramLink
-from .config import ROOT, ConfigError, load_clinic
+from .config import ROOT, ConfigError, db_path, load_clinic
 from .core import Engine
 from .core.health import Health
+from .files import act_as_owner, hold
 from .plan_file import PlanFile, PlanWatch
 from .send_queue import SendQueue
-from .storage import Storage
+from .storage import NewerDatabase, Storage
 
 log = logging.getLogger("dental-bot")
 PLAN_CHECK_SECONDS = 60
+BACKUP_CHECK_SECONDS = 3600
+
+
+def open_storage() -> Storage:
+    """The database, upgraded when it is older than the kit. A copy is made before that."""
+    from .backup_cli import clinic_time
+    try:
+        return Storage(db_path(), before_upgrade=lambda: Backups.here(clinic_time).make("upgrade"))
+    except NewerDatabase as e:
+        sys.exit(f"The database is newer than this kit ({e}). Update the kit. Nothing was changed.")
+    except BackupError as e:
+        sys.exit(f"The database has to be upgraded, but no copy could be made before: {e}. Nothing was changed.")
+    except sqlite3.OperationalError as e:
+        sys.exit(f"The database {db_path()} cannot be opened: {e}")
+    except sqlite3.DatabaseError as e:
+        sys.exit(f"The database {db_path()} is damaged ({e}). To bring back the last copy: python -m bot restore latest")
 
 
 def build_engine(with_bot: bool = True) -> Engine:
@@ -41,7 +61,7 @@ def build_engine(with_bot: bool = True) -> Engine:
     secrets = Secrets()
     owner = secrets.owner()
     owners = [("telegram", owner)] if owner and with_bot else []       # without a bot nobody can be told
-    engine = Engine(clinic, Storage(os.getenv("DB_PATH", ROOT / "data" / "clinic.db")), owners)
+    engine = Engine(clinic, open_storage(), owners)
     if not owner and with_bot:
         saved = secrets.load()
         claim = (ClaimCode.restore(saved["claim_code"], saved["claim_expires"]) if saved.get("claim_code") else ClaimCode())
@@ -116,12 +136,12 @@ def plan_watch(engine: Engine | None, web: Web | None) -> PlanWatch:
 
 def _existing_db():
     """Web-only mode (`python -m bot web`): open the bot's database only if it already exists, so the Overview can show it."""
-    path = Path(os.getenv("DB_PATH", ROOT / "data" / "clinic.db"))
+    path = db_path()
     if not path.is_file():
         return None
     try:
-        return Storage(path)
-    except Exception:            # a broken or foreign file must not stop the admin panel
+        return open_storage()
+    except (Exception, SystemExit):            # a broken or foreign file must not stop the admin panel
         log.exception("Could not open %s; the Overview shows no bookings", path)
         return None
 
@@ -164,7 +184,8 @@ def password_link_cli() -> None:
 
 
 def health_cli() -> None:
-    report = Health(build_engine(), jobs_expected=False).report()
+    engine = build_engine()
+    report = Health(engine, jobs_expected=False, backups=Backups.here(engine.now)).report()
     print(json.dumps(report, ensure_ascii=False, indent=2))
     sys.exit(0 if report["status"] == "ok" else 1)
 
@@ -174,6 +195,9 @@ def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)      # it writes visitors' addresses and login links
+    if sys.argv[1:2] in (["health"], ["plan"], ["password-link"], ["backup"], ["restore"]):
+        from .admin.store import data_dir
+        act_as_owner(data_dir())
     if sys.argv[1:2] == ["health"]:
         health_cli()
     if sys.argv[1:2] == ["plan"]:
@@ -182,6 +206,12 @@ def main() -> None:
     if sys.argv[1:2] == ["password-link"]:
         password_link_cli()
         return
+    if sys.argv[1:2] in (["backup"], ["restore"]):
+        from .backup_cli import main as backup_cli
+        sys.exit(backup_cli(sys.argv[1:]))
+    running = hold(Backups.here().lock, shared=True)       # until the program ends: nothing is restored under it
+    if running is None:
+        sys.exit("A copy of the database is being restored. Start again when it is done.")
     if sys.argv[1:2] == ["web"]:
         web_only()
         return
@@ -199,7 +229,8 @@ async def serve(token: str) -> None:
     engine = build_engine(with_bot=bool(token))
     dispatcher = Dispatcher(SendQueue(engine.db, engine.now))
     link = TelegramLink(token, TelegramChannel(engine, dispatcher)) if token else None
-    health = Health(engine, telegram=link.report if link else lambda: ("off", 0))
+    backups = Backups.here(engine.now)
+    health = Health(engine, telegram=link.report if link else lambda: ("off", 0), backups=backups)
     web = None
     if os.getenv("WEB_PORT", "").strip() or not token:         # without a bot the website is all there is
         from .channels.webchat import WebChatChannel
@@ -222,7 +253,7 @@ async def serve(token: str) -> None:
             print(f"\nNo Telegram bot is connected. The website and its chat work without one.\n"
                   f"To connect a bot (only you have this link):\n  {web.setup.link(web.base)}\n{web.login_text()}\n", flush=True)
 
-    tasks = [asyncio.create_task(x) for x in background(engine, dispatcher, web, health)]
+    tasks = [asyncio.create_task(x) for x in background(engine, dispatcher, web, health, backups)]
     if link:
         tasks.append(asyncio.create_task(link.run()))
         tasks[-1].add_done_callback(_log_crash)
@@ -242,10 +273,11 @@ def _log_crash(task: asyncio.Task) -> None:
         log.error("The Telegram connection stopped: %s", type(task.exception()).__name__, exc_info=task.exception())
 
 
-def background(engine: Engine, dispatcher: Dispatcher, web: Web | None, health: Health) -> list:
+def background(engine: Engine, dispatcher: Dispatcher, web: Web | None, health: Health, backups: Backups) -> list:
     watch = plan_watch(engine, web)
     work = [jobs.every(60, jobs.minute(engine, dispatcher), first=10),
-            jobs.every(PLAN_CHECK_SECONDS, lambda: asyncio.to_thread(watch.check), first=PLAN_CHECK_SECONDS)]
+            jobs.every(PLAN_CHECK_SECONDS, lambda: asyncio.to_thread(watch.check), first=PLAN_CHECK_SECONDS),
+            jobs.every(BACKUP_CHECK_SECONDS, lambda: asyncio.to_thread(backups.daily), first=20)]
     monitor = os.getenv("MONITOR_URL", "").strip()
     if monitor:
         minutes = max(1, int(os.getenv("HEARTBEAT_MINUTES", "5")))

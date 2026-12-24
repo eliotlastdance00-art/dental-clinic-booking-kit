@@ -15,15 +15,18 @@ import os
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .. import __version__, send_queue, usage
+from ..backup import Backups
 from .engine import Engine
 from .plans import package_of
 
 log = logging.getLogger("dental-bot")
 TICK_LATE_SECONDS = 5 * 60   # the reminder job runs every minute; 5 minutes of silence means it is stuck
 TELEGRAM_LATE_SECONDS = 5 * 60   # a shorter break is normal
+FIRST_COPY_SECONDS = 10 * 60     # the first copy is made soon after the start
+COPY_LATE = timedelta(hours=48)  # there is one every night
 
 
 PLACEHOLDER = re.compile(r"%(?:%|(?:\(\w+\))?[-#0 +]*\d*(?:\.\d+)?[a-zA-Z])")
@@ -58,8 +61,9 @@ class ErrorLog(logging.Handler):
 
 class Health:
     def __init__(self, engine: Engine, instance_id: str | None = None, jobs_expected: bool = True,
-                 telegram: Callable[[], tuple[str, int]] | None = None):
+                 telegram: Callable[[], tuple[str, int]] | None = None, backups: Backups | None = None):
         self.engine = engine
+        self.backups = backups
         self.telegram = telegram         # TelegramLink.report, or None when nobody can know (another process)
         self.instance_id = instance_id or os.getenv("INSTANCE_ID") or engine.c.get("instance_id") or "unnamed"
         self.started = time.monotonic()
@@ -97,6 +101,7 @@ class Health:
             problems.append("Telegram refused the bot token")
         elif telegram == "unreachable" and silent > TELEGRAM_LATE_SECONDS:
             problems.append("Telegram cannot be reached")
+        backup = self._backup(now, problems) if self.backups else None
         status = "down" if not db_ok else ("degraded" if problems else "ok")
         return {
             "status": status,
@@ -114,11 +119,23 @@ class Health:
             "last_tick_seconds_ago": tick_age,
             "overdue_reminders": overdue,
             "messages": messages,                                     # counts only: waiting, failed, refused
+            "backup": backup,                                         # the last good copy and how many there are
             "bookings_today": len(e.db.day_schedule(now.date())) if db_ok else None,
             "usage": usage.report(e.db, now) if db_ok else None,      # counts only, never patient data
             "recent_errors": list(self.errors.items)[-5:],
             "time": now.isoformat(timespec="minutes"),
         }
+
+    def _backup(self, now: datetime, problems: list[str]) -> dict:
+        copies = self.backups.copies()
+        last = copies[0].made_at if copies else None
+        if self.backups.error:
+            problems.append(f"the database could not be copied: {self.backups.error}")
+        if last and now - last > COPY_LATE:
+            problems.append(f"the last copy of the database is {(now - last).days} days old")
+        elif not last and self.jobs_expected and time.monotonic() - self.started > FIRST_COPY_SECONDS:
+            problems.append("there is no copy of the database")
+        return {"last": last.isoformat(timespec="minutes") if last else None, "copies": len(copies)}
 
     # ---------- GET /health ----------
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
