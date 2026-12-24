@@ -103,13 +103,17 @@ def check(kit: Kit) -> None:
     kit.compose("build", "--quiet")
     done("the image is built")
     kit.compose("up", "-d", "--wait", "--wait-timeout", "90")
+    assert '"Health":"healthy"' in kit.compose("ps", "--format", "json"), "Docker does not check whether it is alive"
     assert json.loads(Visitor().get("/health"))["status"] == "ok"
+    assert kit.compose("port", "app", "8080").strip() == f"127.0.0.1:{PORT}", "it can be reached from other machines"
     done("one command starts it, and Docker sees it as healthy")
 
     assert kit.shell("id -u") not in ("", "0"), "it runs as root"
     assert kit.shell(f"grep -rls {SECRET} /app /home /root /tmp 2>/dev/null || true") == "", "the image has files that are not part of the kit"
-    assert kit.shell("ls -A /app") .split() == sorted(["bot", "config", "locales", "presets", "scripts", "site", "requirements.txt"], key=str), kit.shell("ls -A /app")
-    assert kit.shell("touch /app/x 2>/dev/null || echo refused") == "refused"
+    assert kit.shell("ls -A /app").split() == sorted(["bot", "config", "locales", "presets", "scripts", "site", "requirements.txt"], key=str), kit.shell("ls -A /app")
+    assert kit.shell("touch /var/tmp/x 2>/dev/null || echo refused") == "refused", "it can write outside the data folder"
+    rights = dict(line.split(":\t") for line in kit.shell("grep -E '^(CapBnd|NoNewPrivs)' /proc/1/status").splitlines())
+    assert int(rights["CapBnd"], 16) == 0 and rights["NoNewPrivs"] == "1", rights
     assert kit.shell("stat -c '%a %u' /data/clinic.db") == f"600 {kit.shell('id -u')}"
     assert SECRET in kit.bot("health"), "the settings from .env do not arrive"
     done("not root, no foreign files inside, only the data folder can be written")
@@ -137,7 +141,7 @@ def check(kit: Kit) -> None:
 
     assert "Copy made: /backups/" in kit.bot("backup")
     refused = kit.once("restore", "latest", ok=False)
-    assert "Error" in refused, refused
+    assert "Stop the bot first" in refused, refused
     done("a copy is made, and a restore is refused while the kit runs")
 
     patient.chat(action=next(a for a in buttons(patient.chat(action="my")) if a.startswith("cxl:")))
@@ -173,7 +177,8 @@ def main() -> int:
         print(with_logs.stdout[-3000:])
         return 1
     finally:
-        subprocess.run(["docker", "compose", "down", "--volumes", "--rmi", "local"], cwd=folder, env=kit.env, capture_output=True)
+        subprocess.run(["docker", "compose", "down", "--volumes"], cwd=folder, env=kit.env, capture_output=True)
+        subprocess.run(["docker", "image", "rm", kit.env["KIT_IMAGE"]], env=kit.env, capture_output=True)
         shutil.rmtree(folder, ignore_errors=True)
 
 
