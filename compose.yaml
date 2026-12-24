@@ -1,0 +1,34 @@
+# The kit on one server, for one doctor:   docker compose up -d --wait
+# Settings (bot token ...) come from .env, see .env.example. It works without that file too.
+name: dental-kit
+
+services:
+  app:
+    build: .
+    image: ${KIT_IMAGE:-dental-clinic-booking-kit}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:              # inside the container these are fixed, whatever .env says for a start without Docker
+      DATA_DIR: /data
+      DB_PATH: /data/clinic.db
+      BACKUP_DIR: /backups
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: "8080"
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://127.0.0.1:${KIT_PORT:-8080}}
+    ports:
+      - "127.0.0.1:${KIT_PORT:-8080}:8080"      # only this machine; Docker opens other ports past the firewall
+    volumes:
+      - data:/data
+      - ${BACKUP_DIR:-backups}:/backups         # better a folder on another disk: BACKUP_DIR=/mnt/other-disk/dr-karayeva
+    read_only: true           # nothing is written outside the volumes
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local           # keeps the last logs only; the default would fill the disk
+
+volumes:
+  data:
+  backups:
