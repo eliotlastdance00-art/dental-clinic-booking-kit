@@ -52,7 +52,8 @@ async function shot(page, name, options = {}) {
   const admin = new URL(page.url()).origin;
   await page.goto(`${admin}/admin/services`);
   await shot(page, "admin-services.png");
-  await Promise.all([page.waitForNavigation(), page.click('.langsw button[value="tk"]')]);
+  await page.click(".mbar summary");                         // on a phone the language switch is in the menu
+  await Promise.all([page.waitForNavigation(), page.click('.mbar .langsw button[value="tk"]')]);
   await page.goto(`${admin}/admin/hours`);
   await page.waitForSelector('html[lang="tk"]');
   await shot(page, "admin-hours-tk.png");
