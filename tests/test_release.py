@@ -23,3 +23,9 @@ def test_the_release_publishes_under_the_name_that_compose_asks_for():
 def test_the_update_command_can_be_started():
     assert os.access(ROOT / "update.sh", os.X_OK)
     assert "./update.sh" in read("README.md")
+
+
+def test_a_check_in_a_workflow_can_stop_it():
+    """`! grep ...` on a line of its own looks like a check, but the shell never stops there, whatever it finds."""
+    lines = [f"{f.name}: {line.strip()}" for f in (ROOT / ".github/workflows").glob("*.yml") for line in f.read_text(encoding="utf-8").splitlines()]
+    assert [x for x in lines if re.search(r": (- run: )?! ", x)] == []
