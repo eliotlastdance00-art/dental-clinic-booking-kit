@@ -167,9 +167,8 @@ def check(kit: Kit) -> Visitor:
     done("a copy is made, and a restore is refused while the kit runs")
 
     patient.chat(action=next(a for a in buttons(patient.chat(action="my")) if a.startswith("cxl:")))
-    started = time.monotonic()
     kit.compose("stop")
-    assert time.monotonic() - started < 9, "it does not stop by itself, Docker had to kill it"
+    assert '"ExitCode":0,' in kit.compose("ps", "--all", "--format", "json"), "it does not stop by itself, Docker had to kill it"
     kit.once("restore", "latest")
     kit.compose("down")
     kit.compose("up", "-d", "--wait", "--wait-timeout", "90")
