@@ -133,6 +133,10 @@ form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:che
 .ov__table tbody th{overflow-wrap:anywhere}.ov__table tbody th .hint{display:block;font-weight:400}
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-top:16px;border-top:1px solid var(--line)}.ov__foot p,.ov__foot form{margin:0}
 /* bookings */
+.bk__add{margin:0 0 24px}.bk__when{align-items:flex-end}.bk__back{margin:24px 0 0}.bk__full{margin:0 0 12px}
+.slots{display:flex;flex-wrap:wrap;gap:8px}.slot{position:relative}.slot input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.slot span{display:flex;align-items:center;justify-content:center;min-width:72px;min-height:44px;border:1px solid var(--control);border-radius:var(--r);font-variant-numeric:tabular-nums}
+.slot input:checked+span{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}.slot input:focus-visible+span{outline:3px solid var(--primary);outline-offset:2px}.slot input:not(:checked):hover+span{background:var(--tint)}
 .bk__nav{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:32px}.bk__nav .field{margin:0;width:160px}
 .bk__day h2{margin-bottom:4px}.bk__day--empty{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:14px 0}.bk__day--empty h2{margin:0;font-size:16px}.bk__day--empty p{margin:0}
 .bk{display:grid;align-items:start;gap:8px 24px;padding:16px 0;border-top:1px solid var(--line)}.bk:first-child{border-top:0}.bk p{margin:0}
@@ -271,7 +275,7 @@ def flash_message(flash: tuple[str, str] | None, body: str) -> tuple[str, str]:
 
 
 def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[str, str] | None = None, lang: str = "en",
-           langs: list[tuple[str, str]] | None = None) -> str:
+           langs: list[tuple[str, str]] | None = None, title: str | None = None) -> str:
     """Header (doctor, panel language, site, log out) and the grouped menu in a side bar from 900 px; below that one
     sticky "Menu" bar holds both and opens without JavaScript. Then the page."""
     msg, body = flash_message(flash, body)
@@ -280,7 +284,7 @@ def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[st
              f'<a class="btn btn--secondary btn--small" href="/" target="_blank" rel="noopener">{e(t("view_site"))}</a>'
              f'<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{e(csrf)}">'
              f'<button class="btn btn--secondary btn--small">{e(t("logout"))}</button></form></div>')
-    wide = ' class="wide"' if active in ("dashboard", "bookings") else ""      # lists use the room; forms keep one text column
+    wide = ' class="wide"' if active in ("dashboard", "bookings") and not title else ""      # lists use the room; forms keep one text column
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{e(t("title"))}: {here}</title><style>{CSS}</style>
 <script src="/admin/admin.js" defer></script><script src="/admin/dirty.js" defer></script></head><body>
@@ -288,7 +292,7 @@ def layout(t, *, doctor: str, active: str, body: str, csrf: str, flash: tuple[st
 <div class="mbar"><details><summary><span class="mbar__here">{here}</span><span class="mbar__btn">{MENU_ICON}{e(t("menu"))}</span></summary>
 <div class="mbar__panel">{nav(t, active, "m")}{tools}</div></details></div>
 <div class="shell"><aside class="side">{nav(t, active, "s")}</aside>
-<main{wide}><h1>{here}</h1>{msg}{body}</main></div></body></html>"""
+<main{wide}><h1>{e(title) if title else here}</h1>{msg}{body}</main></div></body></html>"""
 
 
 def outside_page(t, title: str, body: str, lang: str = "en") -> str:
@@ -444,7 +448,8 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
            + f'<a class="btn btn--secondary btn--small" href="/admin/bookings?from={next_.isoformat()}">{e(t("bk_next"))}</a></div></form>')
     if not has_db:
         return nav + f'<p class="card hint">{e(t("ov_no_db"))}</p>'
-    out = [nav]
+    link = "/admin/bookings/new" + (f"?day={first.isoformat()}" if first > today else "")
+    out = [f'<p class="bk__add"><a class="btn btn--primary" href="{link}">{e(t("add_title"))}</a></p>' if can_edit else "", nav]
     if not can_edit:
         out.append(f'<p class="notice" role="note">{e(t("bk_read_only"))}</p>')
     back = f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="from" value="{first.isoformat()}">'
@@ -457,13 +462,17 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
             continue
         items = []
         for r in d["items"]:
-            src = e(t("ov_ch_" + r["channel"]) if r["channel"] in ("telegram", "webchat") else (r["channel"] or "—"))
+            src = e(t("ov_ch_" + r["channel"]) if r["channel"] in ("telegram", "webchat", "panel") else (r["channel"] or "—"))
             if r["campaign"]:
                 src += f' · {e(t("bk_ad"))} <b>{e(r["campaign"])}</b>'
             acts = []
             for a in r["actions"]:
                 hidden = f'{back}<input type="hidden" name="appt" value="{r["id"]}"><input type="hidden" name="do" value="{a}">'
-                if a == "cancel":
+                if a == "cancel" and not r["chat"]:
+                    acts.append(f'<details class="bk__cancel"><summary class="btn btn--secondary btn--small">{e(t("bk_cancel"))}</summary>'
+                                f'<form method="post" action="/admin/bookings/action">{hidden}<p class="field">{e(t("bk_cancel_call"))}</p>'
+                                f'<button class="btn btn--danger btn--small">{e(t("bk_cancel_only"))}</button></form></details>')
+                elif a == "cancel":
                     acts.append(f'<details class="bk__cancel"><summary class="btn btn--secondary btn--small">{e(t("bk_cancel"))}</summary>'
                                 f'<form method="post" action="/admin/bookings/action">{hidden}'
                                 + control(t("bk_reason"), f'reason-{r["id"]}', f'<input type="text" id="reason-{r["id"]}" name="reason" maxlength="{reason_max}" '
@@ -493,6 +502,32 @@ def bookings(t, days: list[dict], changes: list[dict], *, first, today, csrf: st
         out.append(f'<section class="card"><h2>{e(t("bk_changes"))}</h2><p class="hint">{e(t("bk_changes_hint"))}</p>'
                    f'<ul class="bk__log">{"".join(rows)}</ul></section>')
     return "".join(out)
+
+
+def booking_new(t, services: list[tuple[str, str]], draft: dict[str, str], errors: Errors, *, day, free: list, today, weekdays: list[str],
+                next_day, csrf: str) -> str:
+    """Add a booking for a patient who called: service and day, one of the free times, name and phone."""
+    options = "".join(f'<option value="{e(sid)}"{" selected" if sid == draft["service"] else ""}>{e(name)}</option>' for sid, name in services)
+    when = (control(t("add_service"), "service", f'<select id="service" name="service"{_attr_err("service", errors)}>{options}</select>',
+                    err=_err("service", errors, t))
+            + '<div class="fields bk__when">'
+            + control(t("add_day"), "day", f'<input type="date" id="day" name="day" value="{day.isoformat()}" min="{today.isoformat()}">', size="s")
+            + f'<p class="field"><button class="btn btn--secondary" type="submit" name="op" value="times" formnovalidate>{e(t("add_show"))}</button></p></div>')
+    label = t("add_times").replace("{day}", _day(day, weekdays))
+    if free:
+        times = '<div class="slots">' + "".join(
+            f'<label class="slot"><input type="radio" id="t{x:%H%M}" name="time" value="{x:%H:%M}"{" checked" if draft["time"] == f"{x:%H:%M}" else ""}>'
+            f'<span>{x:%H:%M}</span></label>' for x in free) + "</div>"
+    else:
+        times = f'<p class="hint bk__full">{e(t("add_no_times"))}</p>'
+        if next_day:
+            times += (f'<button class="btn btn--secondary" type="submit" name="op" value="day:{next_day.isoformat()}" formnovalidate>'
+                      f'{e(t("add_next_day").replace("{day}", _day(next_day, weekdays)))}</button>')
+    who = (field(t, "name", t("add_name"), draft["name"], errors, extra=' maxlength="60" autocomplete="off"', size="m")
+           + field(t, "phone", t("add_phone"), draft["phone"], errors, "tel", extra=' autocomplete="off"', size="m"))
+    fields = when + choices(label, times, _err("time", errors, t)) + who
+    return (f'<section class="card"><p class="field">{e(t("add_intro"))}</p>' + form("/admin/bookings/new", csrf, fields, t, submit=t("add_button"))
+            + f'<p class="bk__back"><a href="/admin/bookings">{e(t("add_back"))}</a></p></section>')
 
 
 def list_item(t, *, i: int, n: int, anchor: str, title: str, meta: str, body: str, open_: bool) -> str:

@@ -1,4 +1,4 @@
-"""The admin panel's Bookings page: a list by day and the doctor's actions on a booking.
+"""The admin panel's Bookings page: a list by day, the doctor's actions on a booking, and adding one for a patient who called.
 
 Actions go through the same storage and engine functions as the Telegram flow (engine.doctor_cancel is what the
 "Cancel" button under a new-booking alert uses), so the bot and the panel always agree. Every action is logged in
@@ -11,13 +11,14 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from ..config import text
-from ..slots import opening_window
-from ..storage import FMT, Storage
+from ..slots import free_times, opening_window
+from ..storage import FMT, PANEL, Storage
 
 DAYS_SHOWN = 8              # today and the next 7 days
 REASON_MAX = 200
 ACTIONS = ("confirm", "cancel", "visited", "no_show")
 CHANGES_SHOWN = 10
+DAYS_SEARCHED = 90         # for the next day with a free time
 
 
 def status_of(row, now: datetime) -> str:
@@ -46,6 +47,14 @@ class ActionError(Exception):
     """The action is not possible (any more): the key of a text to show."""
 
 
+class AddError(Exception):
+    """The new booking cannot be saved: field -> key of the text to show there (err_…)."""
+
+    def __init__(self, errors: dict[str, str]):
+        super().__init__(errors)
+        self.errors = errors
+
+
 class Desk:
     def __init__(self, db: Storage | None, engine=None, send: Callable[[list], Awaitable[int]] | None = None):
         self.db, self.engine, self.send = db, engine, send
@@ -68,7 +77,7 @@ class Desk:
                 svc = services.get(r["service_id"])
                 items.append({"id": r["id"], "time": r["start"][11:], "end": r["end"][11:], "name": r["name"], "phone": r["phone"],
                               "service": text(svc["name"], lang, c["default_language"]) if svc else r["service_id"],
-                              "channel": r["channel"] or "", "campaign": r["campaign"] or "", "status": st,
+                              "channel": r["channel"] or "", "chat": bool(r["chat_key"]), "campaign": r["campaign"] or "", "status": st,
                               "actions": actions_for(st) if self.can_edit else []})
             closed = opening_window(c, day) is None or bool(self.db and self.db.is_blocked(day))   # weekly day off, holiday, own day off
             out.append({"day": day, "items": items, "closed": closed})
@@ -89,7 +98,8 @@ class Desk:
         return out
 
     # ---------- changing ----------
-    async def act(self, appt_id: int, action: str, now: datetime, reason: str = "") -> None:
+    async def act(self, appt_id: int, action: str, now: datetime, reason: str = "") -> str:
+        """Returns what was done, for the message: the action, or "cancel_call" when nobody could tell the patient."""
         if not self.can_edit:
             raise ActionError("bk_read_only")
         if action not in ACTIONS:
@@ -112,6 +122,7 @@ class Desk:
         if not row:
             raise ActionError("bk_gone")
         db.log_change(appt_id, action, before, now, reason or None)
+        return "cancel_call" if action == "cancel" and not row["chat_key"] else action
 
     async def undo(self, log_id: int, now: datetime) -> None:
         if not self.can_edit:
@@ -125,6 +136,49 @@ class Desk:
                 raise ActionError("bk_undo_taken")
             if self.send and outs:
                 await self.send(outs)
+        elif entry["action"] == "add":
+            row, outs = self.engine.doctor_cancel(entry["appt_id"])
+            if not row:
+                raise ActionError("bk_undo_past")
+            if self.send and outs:
+                await self.send(outs)
         else:
             self.db.set_fields(entry["appt_id"], json.loads(entry["before"]))
         self.db.mark_undone(log_id, now)
+
+    # ---------- adding ----------
+    def free(self, service_id: str, day: date, now: datetime) -> list[datetime]:
+        """What patients are offered, and also the times they can no longer ask for: today's, and far ahead."""
+        return free_times(self.engine.c, day, service_id, self.db.busy, self.db.is_blocked, now, notice=0)
+
+    def next_free(self, service_id: str, after: date, now: datetime) -> date | None:
+        """The first day after `after` with a free time."""
+        days = (after + timedelta(days=i) for i in range(1, DAYS_SEARCHED + 1))
+        return next((d for d in days if self.free(service_id, d, now)), None)
+
+    def add(self, form, now: datetime) -> int:
+        """Book a free time for a patient who called. They agreed on the phone, so it is confirmed; the limits for
+        patients do not apply. Returns the booking's id, or raises AddError."""
+        if not self.can_edit:
+            raise ActionError("bk_read_only")
+        get = lambda key: str(form.get(key) or "").strip()  # noqa: E731
+        name, phone = self.engine.clean_name(get("name")), self.engine.clean_phone(get("phone"))
+        service = self.engine.services.get(get("service"))
+        errors = {field: code for field, code, bad in (("service", "service_gone", not service), ("time", "time_pick", not get("time")),
+                                                       ("name", "name_short", not name), ("phone", "phone", not phone)) if bad}
+        if errors:
+            raise AddError(errors)
+        try:
+            start = datetime.strptime(f"{get('day')}T{get('time')}", FMT)
+        except ValueError:
+            raise AddError({"time": "time_taken"}) from None
+        if same := self.db.same_from_panel(service["id"], start, name, phone):
+            return same
+        new = None
+        if start in self.free(service["id"], start.date(), now):
+            new = self.db.book(user_key=PANEL, channel=PANEL, chat_key="", lang=self.engine.c["default_language"], service_id=service["id"],
+                               start=start, end=start + timedelta(minutes=service["duration"]), name=name, phone=phone, now=now, confirmed=True)
+        if new is None:
+            raise AddError({"time": "time_taken"})
+        self.db.log_change(new, "add", {}, now)
+        return new
