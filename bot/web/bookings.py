@@ -10,8 +10,9 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
+from .. import closing
 from ..config import text
-from ..slots import free_times, opening_window
+from ..slots import free_times, is_closed
 from ..storage import FMT, PANEL, Storage
 
 DAYS_SHOWN = 8              # today and the next 7 days
@@ -79,7 +80,7 @@ class Desk:
                               "service": text(svc["name"], lang, c["default_language"]) if svc else r["service_id"],
                               "channel": r["channel"] or "", "chat": bool(r["chat_key"]), "campaign": r["campaign"] or "", "status": st,
                               "actions": actions_for(st) if self.can_edit else []})
-            closed = opening_window(c, day) is None or bool(self.db and self.db.is_blocked(day))   # weekly day off, holiday, own day off
+            closed = is_closed(c, day, self.db.is_blocked if self.db else lambda _: False)
             out.append({"day": day, "items": items, "closed": closed})
         return out
 
@@ -98,6 +99,38 @@ class Desk:
                         "undone": bool(r["undone_at"]),
                         "can_undo": self.can_edit and not moved and not r["undone_at"] and self.db.is_last_change(r["id"], r["appt_id"])})
         return out
+
+    # ---------- closed days that have bookings (bot/closing.py) ----------
+    def closed_days(self, c: dict, lang: str, now: datetime) -> list[dict]:
+        """Days with bookings that need the doctor: [{"day", "untold", "items": [{"id", "time", "name", "phone", "service", "state"}]}]."""
+        return self._by_day(c, lang, closing.cases(c, self.db, now) if self.db else [])
+
+    def about_to_close(self, before: dict, after: dict, lang: str, now: datetime) -> list[dict]:
+        """The same for days that are open with the settings `before` and closed with `after`."""
+        if not self.db:
+            return []
+        shut = lambda c, day: is_closed(c, day, self.db.is_blocked)  # noqa: E731
+        return self._by_day(after, lang, [x for x in closing.cases(after, self.db, now) if shut(after, x.day) and not shut(before, x.day)])
+
+    @staticmethod
+    def _by_day(c: dict, lang: str, cases: list[closing.Case]) -> list[dict]:
+        services = {s["id"]: text(s["name"], lang, c["default_language"]) for s in c["services"]}
+        days: dict[date, dict] = {}
+        for x in cases:
+            group = days.setdefault(x.day, {"day": x.day, "untold": 0, "items": []})
+            group["untold"] += x.state == closing.NOT_TOLD
+            group["items"].append({"id": x.row["id"], "time": x.row["start"][11:], "name": x.row["name"], "phone": x.row["phone"],
+                                   "service": services.get(x.row["service_id"], x.row["service_id"]), "state": x.state})
+        return list(days.values())
+
+    async def tell(self, days: set[date]) -> int:
+        """Tell the patients booked on these closed days, and ask them to choose another time. Returns how many."""
+        if not self.can_edit:
+            raise ActionError("bk_read_only")
+        outs = self.engine.tell_closed(days)
+        if self.send and outs:
+            await self.send(outs)
+        return len(outs)
 
     # ---------- changing ----------
     async def act(self, appt_id: int, action: str, now: datetime, reason: str = "") -> str:

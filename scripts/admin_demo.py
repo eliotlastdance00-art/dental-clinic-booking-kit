@@ -48,6 +48,13 @@ def demo_db(path: Path, timezone: str) -> Storage:
     db.log_change(rows[0]["id"], "confirm", {"confirmed": 0}, now - timedelta(minutes=20))
     db.cancel_by_owner(rows[1]["id"], now)                                   # a cancelled one, with its reason
     db.log_change(rows[1]["id"], "cancel", {"status": "booked"}, now - timedelta(minutes=5), "The doctor is at a conference")
+    closed = day + timedelta(days=3)                                         # a closed day that still has bookings
+    for hour, name, channel in ((9, "Maral Demo", "telegram"), (10, "Selbi Demo", "webchat"), (11, "Kerim Demo", "telegram")):
+        db.book(user_key=f"demo-closed-{hour}", channel=channel, chat_key="0", lang="en", service_id="consult", start=closed.replace(hour=hour),
+                end=closed.replace(hour=hour, minute=30), name=name, phone="+99364000000", now=made)
+    db.add_block(closed.date(), now)
+    for row in db.appointments_between(closed, closed + timedelta(days=1))[:2]:
+        db.tell(row, now)
     for i in range(1, 12):
         book(day - timedelta(days=2 * i) + timedelta(hours=10), f"Demo {i}", campaign="insta" if i % 3 == 0 else None)
     db.add_request(user_key="demo-q1", channel="webchat", chat_key="demo-q1", lang="en", kind="question",
@@ -87,6 +94,7 @@ def main(link_file: str) -> None:
     Path(link_file).write_text(f"http://127.0.0.1:{PORT}/admin/login?t={auth.new_link_token()}\n", encoding="utf-8")
     db = demo_db(tmp / "demo.db", store.resolved()["timezone"])
     engine = Engine(store.resolved(), db, owners=[])          # so the Bookings page shows its buttons; nothing is sent
+    store.on_saved = engine.reload                            # as in `python -m bot`
     app = AdminApp(store, auth, site_dir=tmp / "site", uploads_dir=tmp / "uploads", db=db, engine=engine).app()
     web.run_app(app, host="127.0.0.1", port=PORT, print=None)
 

@@ -7,7 +7,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timedelta
+import sqlite3
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -190,17 +191,17 @@ class AdminApp:
         now = self._now(c)
         first = parse_day(request.query.get("from"), now.date())
         flash = None
-        if request.query.get("done") in ("add", "confirm", "cancel", "cancel_call", "visited", "no_show", "undo"):
+        if request.query.get("done") in ("add", "told", "confirm", "cancel", "cancel_call", "visited", "no_show", "undo"):
             flash = ("ok", t("bk_done_" + request.query["done"]))
         elif request.query.get("err") in ("bk_gone", "bk_read_only", "bk_reason_long", "bk_undo_gone", "bk_undo_taken", "bk_undo_past"):
             flash = ("error", t(request.query["err"]))
         try:
-            days, changes = self.desk.days(c, lang, first, now), self.desk.changes(c, lang)
+            days, changes, closed = self.desk.days(c, lang, first, now), self.desk.changes(c, lang), self.desk.closed_days(c, lang, now)
             has_db = self.desk.db is not None
         except Exception:                     # a broken database must not take the panel down
             log.exception("Bookings list failed")
-            days, changes, has_db = [], [], False
-        body = views.bookings(t, days, changes, first=first, today=now.date(), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
+            days, changes, closed, has_db = [], [], [], False
+        body = views.bookings(t, days, changes, closed, first=first, today=now.date(), csrf=self.auth.session(request.cookies.get(COOKIE)).csrf,
                               weekdays=self._weekdays(lang), has_db=has_db, can_edit=self.desk.can_edit and has_db, reason_max=REASON_MAX)
         return self._page(request, raw, "bookings", body, flash)
 
@@ -222,6 +223,21 @@ class AdminApp:
         except ActionError as err:
             raise self._back_to_bookings(form, err=str(err), appt=appt)
         raise self._back_to_bookings(form, done=done, appt=appt)
+
+    async def booking_tell(self, request: web.Request):
+        """Tell the patients who are booked on a closed day."""
+        try:
+            day = date.fromisoformat(str(request[FORM].get("day", "")))
+        except ValueError:
+            raise web.HTTPBadRequest() from None
+        try:
+            raise await self._tell({day})
+        except ActionError as err:
+            raise web.HTTPSeeOther(f"/admin/bookings?err={err}")
+
+    async def _tell(self, days: set[date]) -> web.HTTPSeeOther:
+        told = await self.desk.tell(days)
+        return web.HTTPSeeOther(f"/admin/bookings?from={min(days).isoformat()}" + ("&done=told" if told else ""))
 
     async def booking_new(self, request: web.Request):
         """Add a booking. "Show free times" posts the same form, so nothing typed is lost (and no name lands in a URL)."""
@@ -397,7 +413,9 @@ class AdminApp:
         copy_to = data.get("copy_lang")
         if copy_to is not None and name in ("profile", "contacts", "services", "chat"):
             return self._copy(request, name, raw, data, str(copy_to))
-        after = ""
+        after, closing = "", str(data.get("closing", ""))
+        if closing == "back":                  # from "patients are booked on these days": the form again, as it was typed
+            return self._render(request, name, raw, data, {})
         if data.get("list_op") is not None:
             op = lists.parse(data.get("list_op")) if name in LIST_COLUMNS else None
             if op is None:
@@ -434,13 +452,31 @@ class AdminApp:
             raise web.HTTPNotFound()
         if errors:
             return self._render(request, name, raw, data, errors, status=400)
+        closed = self._about_to_close(raw, new) if name == "hours" else []
+        if closed and closing not in (("tell", "only") if self.desk.can_edit else ("only",)):
+            t, lang = self._t(raw)
+            body = views.hours_closing(t, closed, [(k, str(v)) for k, v in data.items() if k not in ("csrf", "closing")],
+                                       can_tell=self.desk.can_edit, weekdays=self._weekdays(lang),
+                                       csrf=self.auth.session(request.cookies.get(COOKIE)).csrf)
+            return self._page(request, raw, name, body, title=t("cl_ask_title"))
         problem = await self._save(new)
         if problem:
             t, _ = self._t(raw)
             return self._render(request, name, raw, data, {}, ("error", t("err_config").replace("{msg}", problem)), status=400)
+        if closed and closing == "tell":
+            raise await self._tell({d["day"] for d in closed})
         if after.startswith("&removed"):
             raise web.HTTPSeeOther(f"/admin/{name}?{after[1:]}")
         raise web.HTTPSeeOther(f"/admin/{name}?saved=1{after}")
+
+    def _about_to_close(self, raw: dict, new: dict) -> list[dict]:
+        """Bookings on days that this save would close."""
+        before, after = resolve(dict(raw)), resolve(new)
+        try:
+            return self.desk.about_to_close(before, after, self._t(raw)[1], self._now(before))
+        except sqlite3.Error:                  # a broken database must not stop the doctor from saving the hours
+            log.exception("Could not look for bookings on the closed days")
+            return []
 
     def _in_plan(self, raw: dict, feature: str) -> bool:
         return enabled(resolve(self.store.with_plan(raw)), feature)
@@ -507,6 +543,7 @@ class AdminApp:
         app.router.add_route("*", "/admin/bookings/new", self.booking_new)
         app.router.add_post("/admin/bookings/action", self.booking_action)
         app.router.add_post("/admin/bookings/undo", self.booking_undo)
+        app.router.add_post("/admin/bookings/tell", self.booking_tell)
         app.router.add_route("*", r"/admin/{section:[a-z]+}", self.section)
         app.router.add_get("/health", self.health_json)
         if self.chat is not None:
