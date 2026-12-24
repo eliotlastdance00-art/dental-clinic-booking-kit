@@ -206,7 +206,7 @@ docker compose up -d --wait          # builds the image the first time, then sta
 docker compose exec app python -m bot password-link
 ```
 
-The last command prints the link where the doctor sets the password of the admin panel. The website, its chat and the panel are at `http://127.0.0.1:8080`, reachable **only from this machine**. `KIT_PORT=9000` in `.env` changes the port. HTTPS for the outside comes with [#97](https://github.com/eliotlastdance00-art/dental-clinic-booking-kit/issues/97).
+The last command prints the link where the doctor sets the password of the admin panel. The website, its chat and the panel are at `http://127.0.0.1:8080`, reachable **only from this machine**. `KIT_PORT=9000` in `.env` changes the port. For patients it needs a domain and [HTTPS](#https).
 
 | What | Command |
 |---|---|
@@ -215,12 +215,30 @@ The last command prints the link where the doctor sets the password of the admin
 | Copy of the database now | `docker compose exec app python -m bot backup` |
 | Bring the last copy back | `docker compose stop`, then `docker compose run --rm app python -m bot restore latest`, then `docker compose up -d --wait` |
 | Stop, keep the data | `docker compose down` |
+| Certificate, HTTPS | `docker compose logs caddy` |
 
 - **The data** is in the volumes `dental-kit_data` and `dental-kit_backups`. The container can be deleted and created again, nothing is lost. `docker compose down -v` deletes the volumes **with all bookings and all copies**.
 - **Copies on another disk:** `BACKUP_DIR=/mnt/other-disk/dr-karayeva` in `.env`. The folder must belong to the kit's user: `sudo install -d -o 10001 -g 10001 -m 700 /mnt/other-disk/dr-karayeva`.
 - **Healthy** for Docker (`docker compose ps`) means that the program answers and its database opens. Telegram that cannot be reached or a late copy does not count here, because the website and the panel still work: these are in the health report.
 - The program does not run as root, can write only to its volumes, and the image has no token and no patient data.
-- `python scripts/docker_check.py` tries all this in a separate, temporary installation: booking, restart, copy and restore.
+- `python scripts/docker_check.py` tries all this in a separate, temporary installation: booking, restart, copy and restore, HTTPS.
+
+### HTTPS
+
+1. At the company where the domain was bought, point the name to the server: an `A` record with its IPv4 address. **No `AAAA` record**: the kit answers on IPv4 only, and Let's Encrypt [tries that record first](https://letsencrypt.org/docs/ipv6-support/).
+2. Open ports 80 and 443 in the firewall of the hosting company, for everyone. Let's Encrypt checks the name from several places in the world.
+3. Write the name into `.env`, without `https://`, and start again:
+
+```bash
+echo "DOMAIN=dr-karayeva.example" >> .env
+docker compose up -d --wait
+```
+
+That is all. [Caddy](https://caddyserver.com/docs/automatic-https) starts next to the kit, gets the certificate by itself and renews it. `http://` leads to `https://`, the links for the doctor have the new address, and the cookie of the admin panel travels only over HTTPS.
+
+- Only ports 80 and 443 are open to the outside. The program itself stays reachable only from this machine. Docker opens ports [past `ufw`](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw), so a rule there does not close them.
+- The certificates are in the volume `dental-kit_certificates`.
+- The page does not open? `docker compose logs caddy` says why the certificate was refused. Mostly the name does not point to the server yet, or port 80 is closed.
 
 ## Admin panel for the doctor
 
@@ -261,7 +279,7 @@ booking assistant as the Telegram bot: same steps, texts, rules and reminders.
   builds the page with the chat. Copies on GitHub Pages or any static host have no chat: their book buttons stay
   Telegram links (or the phone when there is no bot), and so do they in browsers without JavaScript.
 - The feature `web_chat` (in every plan), and the switch in the admin panel (**Website chat**) left on.
-- Behind nginx or Caddy:
+- Behind your own nginx or Caddy (with [`DOMAIN`](#https) in Docker all this is done already):
   - `WEB_TRUST_PROXY=1`, so the limits see each visitor's IP;
   - buffering off for the stream, for example in nginx:
     ```nginx
