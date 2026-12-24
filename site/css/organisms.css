@@ -21,6 +21,7 @@
 .helper__suggest { font-weight: var(--fw-medium); }
 .helper__list { list-style: none; margin: 0; padding: 0; }
 .helper__list li { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
+.helper__list li > span { flex: none; white-space: nowrap; }   /* the price stays on one line next to a long service name */
 @media (min-width: 900px) {
   .hero { padding: var(--s-8) 0; }
   .hero__grid { grid-template-columns: 5fr 6fr; gap: var(--s-7); }

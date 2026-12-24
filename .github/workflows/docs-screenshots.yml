@@ -1,0 +1,53 @@
+name: README screenshots
+# The pictures in docs/screenshots/ and a short screen recording of the website, from the demo settings
+# (scripts/docs_screenshots.mjs). They are uploaded as the "docs-screenshots" artifact of the run. For a pull request
+# they are also pushed to a separate branch, screenshots/docs-pr-<number> (never merged), so they can be reviewed
+# and copied into docs/screenshots/.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["site/**", "scripts/docs_screenshots.mjs", "scripts/setup_demo.py", ".github/workflows/docs-screenshots.yml"]
+permissions:
+  contents: write
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1
+      - run: npx playwright install --with-deps chromium
+      - name: Build the website with the demo config
+        run: sh scripts/build_site.sh
+      - name: Start the website, the admin panel and the setup page with demo settings
+        run: |
+          python -m http.server 8097 -d _site --bind 127.0.0.1 &
+          python scripts/admin_demo.py admin-login.txt &
+          python scripts/setup_demo.py setup-link.txt &
+          for i in $(seq 1 30); do test -s admin-login.txt && test -s setup-link.txt && curl -sf http://127.0.0.1:8097/ >/dev/null && curl -sf http://127.0.0.1:8099/ >/dev/null && break; sleep 1; done
+      - run: node scripts/docs_screenshots.mjs http://127.0.0.1:8097/ admin-login.txt setup-link.txt docs-screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-screenshots
+          path: docs-screenshots/
+          retention-days: 30
+      - name: Push the pictures to screenshots/docs-pr-<number>
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH: screenshots/docs-pr-${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cd docs-screenshots
+          rm -rf video
+          git init -q -b "$BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "README screenshots for $SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$BRANCH"

@@ -21,6 +21,12 @@ Patients find the doctor online, tap **Book**, and pick a free time in about 30 
   <img src="docs/screenshots/desktop.png" alt="Desktop: the doctor's page with the tooth chart" width="64%">
   <img src="docs/screenshots/mobile-helper.png" alt="Phone: a tapped tooth opens the symptom helper" width="30%">
 </p>
+<p>
+  <img src="docs/screenshots/motion-scenes.png" alt="How treatment works: the specialty scene next to the steps" width="64%">
+  <img src="docs/screenshots/mobile.png" alt="Phone: the first screen with the live status and the Book button" width="30%">
+</p>
+
+[Screen recording on a phone](docs/screenshots/site.webm) (about 11 seconds, WebM): the tooth chart, the symptom helper and a scroll through the page.
 
 - **Tooth chart in the hero:** the patient taps the tooth that bothers them, picks what is wrong and gets the right visit. Urgent cases (swelling, a broken bracket) show a call button first. It is a booking helper, not a diagnosis.
 - **About the doctor:** photo or monogram, an optional introduction video that loads only after a tap, bio, years in practice, education timeline
@@ -320,6 +326,7 @@ The doctor edits everything from a phone, without touching files. The panel is s
 - **Languages of the texts:** forms with texts in several languages (profile, contacts, services, website chat) have one tab per language, in the order of `languages`; without JavaScript all languages stay visible. Only the main language (`default_language`) is required: a text left empty in another language shows the main language's text on the website and in the bot. Each tab says how many fields are still empty, and a button copies the main language into the empty fields (never over a filled one) as a starting point to translate.
 - **Panel language:** TK / RU / EN buttons in the header of every page (only the clinic's languages). The choice is also used for the bot's messages to the doctor.
 - **Screenshots for review:** the *Admin screenshots* workflow (on pull requests that change the panel, or by hand) takes 1280 px and 390 px pictures of every page in every language, writes `audit.json` (sideways scrolling, things sticking out of the screen, tap targets under 24 × 24 px), keeps them as a run artifact and, for a pull request, pushes them to the branch `screenshots/pr-<number>` (never merged) so the pull request can show them: `python scripts/admin_demo.py login.txt` + `node scripts/admin_screenshots.mjs login.txt out/`.
+- **README pictures:** the *README screenshots* workflow (by hand, or on pull requests that change the website or its script) takes every picture in `docs/screenshots/` and the screen recording from the demo settings in a headless Chromium, on any OS, and for a pull request pushes them to `screenshots/docs-pr-<number>`: build the site (`sh scripts/build_site.sh`), serve `_site/`, start `python scripts/admin_demo.py login.txt` and `python scripts/setup_demo.py setup.txt`, then `node scripts/docs_screenshots.mjs http://127.0.0.1:8097/ login.txt setup.txt out/`. `scripts/screenshot_macos.js` still works on a Mac without installing a browser.
 - **Unsaved changes:** leaving a page with changes that were not saved asks first (only when something changed; never after Save). After saving, the message shows at the top and next to the Save button, and screen readers announce it; on an error the cursor goes to the first field to fix. Long forms keep the Save bar at the bottom of the screen.
 - **Saving:** every save is checked with the same rules as the bot. Bad input is shown next to the field and never saved. The last 20 versions are kept and **Undo** brings the previous one back.
 - **Live changes:** the bot and the website use new settings right away, without a restart.
