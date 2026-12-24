@@ -211,7 +211,7 @@ def check_https(kit: Kit, patient: Visitor) -> None:
     plain = http.client.HTTPConnection("127.0.0.1", int(HTTP), timeout=10)
     plain.request("GET", "/", headers={"Host": "localhost"})
     assert (plain.getresponse().getheader("Location") or "").startswith("https://localhost"), "http does not lead to https"
-    assert "https://localhost/admin/new-password?t=" in kit.bot("password-link")
+    assert "https://localhost/admin/new-password?t=" in kit.bot("password-link"), "the doctor's links do not have the public address"
     done("one line turns HTTPS on: only 80 and 443 are open, and http leads to https")
 
     doctor = _login(*safe)
