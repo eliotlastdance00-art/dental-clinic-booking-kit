@@ -133,7 +133,7 @@ form:has(#break_same:checked) .hbreak{display:none}form:has(#break_same:not(:che
 .ov__table tbody th{overflow-wrap:anywhere}.ov__table tbody th .hint{display:block;font-weight:400}
 .ov__foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-top:16px;border-top:1px solid var(--line)}.ov__foot p,.ov__foot form{margin:0}
 /* bookings */
-.bk__add{margin:0 0 24px}.bk__when{align-items:flex-end}.bk__back{margin:24px 0 0}.bk__full{margin:0 0 12px}
+.bk__add{margin:0 0 24px}.bk__when{align-items:flex-end}.bk__back{margin:12px 0 0}.bk__back a{display:inline-block;padding:10px 0}.bk__full{margin:0 0 12px}
 .slots{display:flex;flex-wrap:wrap;gap:8px}.slot{position:relative}.slot input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .slot span{display:flex;align-items:center;justify-content:center;min-width:72px;min-height:44px;border:1px solid var(--control);border-radius:var(--r);font-variant-numeric:tabular-nums}
 .slot input:checked+span{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}.slot input:focus-visible+span{outline:3px solid var(--primary);outline-offset:2px}.slot input:not(:checked):hover+span{background:var(--tint)}
