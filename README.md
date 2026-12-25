@@ -457,6 +457,16 @@ The report contains:
 - use this month and last month: bookings made, website chats, reminders and recall messages sent (counts only, no patient data);
 - recent errors, without the values in them: no names, phones or chat ids.
 
+### Monitoring agent
+
+With Docker, `MONITOR_URL=https://...` in `.env` also starts a small agent next to the program (`python -m bot agent`, in its own container). It opens no port: every few minutes it connects out to the panel. The program then sends no heartbeat of its own, so the panel hears from the installation once.
+
+- It sends the program's health report, with `MONITOR_TOKEN` as a bearer token. When the program does not answer, the agent says so: `"status": "down"`, `"program": "not answering"`, with the plan from the plan file.
+- The panel's answer can hold commands. Commands count only when `MONITOR_URL` is https, a redirect is never followed, and only known commands with exactly the expected fields are taken. Nothing runs in a shell and the agent reads no patient data.
+- The first command sets the plan as an exact result, never "one month more": `{"commands": [{"id": "c-41", "type": "plan", "package": "standard", "until": "2027-01-31"}]}` (`"until": null` is a plan with no end). The program uses the new plan within a minute.
+- Every command has an id. Its result (`"Standard until 2027-01-31"`, or why it was not carried out) is kept in `data/agent.json` and sent with the next report under `"agent": {"results": [...]}`. A command that comes again with the same id is not carried out again; its kept result is sent again.
+- A panel from before this ignores the `agent` part, and an answer without commands changes nothing. Without Docker the program keeps sending its own heartbeat; to use the agent there, start `python -m bot agent` with `AGENT_HEALTH_URL` set to the program's `/health` (`HEALTH_PORT`) and leave `MONITOR_URL` out of the program's settings.
+
 ### When a message cannot be sent
 
 Reminders, alerts and offers to other chats are stored in the database first and sent second, so a network failure or a restart does not lose them.

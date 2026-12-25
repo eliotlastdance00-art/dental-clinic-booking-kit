@@ -12,8 +12,11 @@ def read(name):
 
 def test_compose_starts_the_image_of_this_version():
     """update.sh goes to the tag of a version; compose.yaml there has to name the image of the same version."""
-    images = re.findall(r"image: \$\{KIT_IMAGE:-(\S+?)\}:(\S+)", read("compose.yaml"))
+    compose = read("compose.yaml")
+    images = re.findall(r"^x-kit-image: &kit-image \$\{KIT_IMAGE:-(\S+?)\}:(\S+)$", compose, re.M)
     assert images == [("ghcr.io/eliotlastdance00-art/dental-clinic-booking-kit", __version__)]
+    used = re.findall(r"^    image: (.+)$", compose, re.M)
+    assert used and set(used) - {"caddy:2"} == {"*kit-image"}         # the program and the agent: one number to change
 
 
 def test_the_release_publishes_under_the_name_that_compose_asks_for():

@@ -3,7 +3,8 @@ Admin panel only:           python -m bot web        (no Telegram; prints a one-
 The plan (provider only):   python -m bot plan show  (set, extend, history: see bot/plan_cli.py)
 Check an installation:      python -m bot health     (exit code 0 = ok, 1 = degraded/down)
 The doctor's password:      python -m bot password-link   (a one-time link to set it, for a doctor without Telegram)
-Copies of the database:     python -m bot backup     (list, and python -m bot restore latest: see bot/backup_cli.py)"""
+Copies of the database:     python -m bot backup     (list, and python -m bot restore latest: see bot/backup_cli.py)
+Monitoring agent:           python -m bot agent      (only with MONITOR_URL: reports health, takes commands; see bot/agent.py)"""
 import asyncio
 import contextlib
 import json
@@ -204,11 +205,14 @@ def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)      # it writes visitors' addresses and login links
-    if sys.argv[1:2] in (["health"], ["plan"], ["password-link"], ["backup"], ["restore"]):
+    if sys.argv[1:2] in (["health"], ["plan"], ["password-link"], ["backup"], ["restore"], ["agent"]):
         from .admin.store import data_dir
         act_as_owner(data_dir())
     if sys.argv[1:2] == ["health"]:
         health_cli()
+    if sys.argv[1:2] == ["agent"]:
+        from .agent import main as agent
+        sys.exit(agent())
     if sys.argv[1:2] == ["plan"]:
         from .plan_cli import main as plan_cli
         sys.exit(plan_cli(sys.argv[2:]))
