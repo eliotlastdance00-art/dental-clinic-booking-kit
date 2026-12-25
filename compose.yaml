@@ -3,9 +3,12 @@
 # DOMAIN=dr-karayeva.example in .env also starts Caddy, which gets the certificate and serves the kit over HTTPS.
 name: dental-kit
 
+# the version of the kit: the same number as in bot/__init__.py (the program and the agent run this image)
+x-kit-image: &kit-image ${KIT_IMAGE:-ghcr.io/eliotlastdance00-art/dental-clinic-booking-kit}:0.4.0
+
 services:
   app:
-    image: ${KIT_IMAGE:-ghcr.io/eliotlastdance00-art/dental-clinic-booking-kit}:0.4.0
+    image: *kit-image
     build: .                  # only when that image cannot be downloaded, or with: docker compose up --build
     restart: unless-stopped
     env_file:
@@ -20,6 +23,9 @@ services:
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://127.0.0.1:${KIT_PORT:-8080}}
       DOMAIN: ${DOMAIN:-}
       WEB_TRUST_PROXY: ${WEB_TRUST_PROXY:-${DOMAIN:+1}}     # behind Caddy: it tells the visitor's address
+      HEALTH_PORT: "8081"     # the whole health report, for the agent; inside Docker's own network only, no port is opened
+      HEALTH_HOST: 0.0.0.0
+      MONITOR_URL: ""         # with MONITOR_URL set the agent reports, also when this program is down
     ports:
       - "127.0.0.1:${KIT_PORT:-8080}:8080"      # only this machine; Docker opens other ports past the firewall
     volumes:
@@ -31,6 +37,29 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging:
       driver: local           # keeps the last logs only; the default would fill the disk
+
+  agent:                      # MONITOR_URL=https://... in .env starts it (see "Monitoring agent" in the README)
+    image: *kit-image
+    build: .
+    scale: 0${MONITOR_URL:+1} # 01 with a monitoring panel, 0 without one
+    restart: unless-stopped
+    command: [python, -m, bot, agent]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data         # it changes data/plan.json when the panel says so; the program notices within a minute
+      AGENT_HEALTH_URL: http://app:8081/health
+    volumes:
+      - data:/data
+    healthcheck:
+      disable: true           # the image's check asks the website, which the agent does not serve
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
 
   caddy:
     image: caddy:2

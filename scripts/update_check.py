@@ -42,7 +42,7 @@ class Project:
 
     def publish(self, version: str) -> None:
         change(self.folder / "bot/__init__.py", r'^__version__ = ".*"$', f'__version__ = "{version}"')
-        change(self.folder / "compose.yaml", r"^(    image: \$\{KIT_IMAGE:-\S+\}):\S+$", rf"\g<1>:{version}")
+        change(self.folder / "compose.yaml", r"^(x-kit-image: &kit-image \$\{KIT_IMAGE:-\S+\}):\S+$", rf"\g<1>:{version}")
         git(self.folder, "add", "-A")
         git(self.folder, "commit", "-q", "-m", version)
         git(self.folder, "tag", f"v{version}")
